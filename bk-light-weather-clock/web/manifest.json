@@ -1,0 +1,13 @@
+{
+  "name": "B.K. Light Clock (pannello Action)",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "firmware/bk-light-clock-esp32s3.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2230 @@
+// Orologio meteo Tetris per B.K. Light 32x32 (Action ACT1026) - ESP32 WROOM, Bluetooth.
+// Scheda "ESP32 Dev Module", Partition Scheme "Huge APP". Librerie: WiFiManager, ArduinoJson.
+// Protocollo BLE da github.com/Pupariaa/Bk-Light-AppBypass (licenza MIT, (c) 2025 Puparia).
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <WiFiManager.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <FFat.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <BLEDevice.h>
+#include <esp_bt.h>
+#include <time.h>
+#include <ctype.h>
+#include <vector>
+#include "TetrisEngine.h"
+#include "pages.h"
+#include "TextUtil.h"
+#include "FastServer.h"
+#include "WebUI.h"
+#include "LiveUI.h"
+
+#define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
+#define AP_NAME "OrologioBK"
+#define HOSTNAME "bkclock"
+#define AP_PASS "orologiobk"
+#define WEATHER_REFRESH_MS 600000UL
+#define MAXC 6
+#define MAXM 6
+#define LANG_N 5
+
+volatile uint32_t netActivity = 0;
+void traffic() { netActivity = millis(); }
+void applyAp();
+
+// ===================== Tipi (tutti prima della prima funzione) =====================
+struct Settings {
+  bool fahrenheit = false;
+  bool h12 = false;
+  uint8_t brightness = 150;
+  bool autoBright = false;
+  uint16_t timeSecs = 20;  // secondi pagina ora
+  uint16_t wxSecs = 8;     // secondi pagina meteo della citta' principale
+  uint16_t citySecs = 8;   // secondi di ogni altra citta'
+  uint8_t speed = 6;       // caduta blocchi: 1 lenta ... 10 velocissima
+  uint8_t trSpeed = 5;     // scorrimento tra pagine: 1 lento ... 10 veloce
+  uint8_t msgSpeed = 5;    // scorrimento messaggi: 1 lento ... 10 veloce
+  bool nightOn = false;    // luminosita' a orari (giorno/notte)
+  uint16_t nightStart = 22 * 60;  // inizio notte, minuti dalla mezzanotte
+  uint16_t nightEnd = 7 * 60;     // fine notte
+  uint8_t nightBr = 15;           // luminosita' di notte
+  uint8_t lang = 0;               // 0 it, 1 en, 2 es, 3 fr, 4 de
+  bool apOn = false;              // hotspot di sicurezza (spento di default)
+  uint32_t bg = 0;                // colore di sfondo (nero di default)
+  uint8_t bgBr = 100;             // luminosita' dello sfondo, 0..100 %
+};
+
+struct CityCfg {
+  String name;
+  String cc;  // codice ISO a 2 lettere, facoltativo
+  bool fc = true;  // mostra la pagina previsioni per questa citta'
+};
+
+struct MsgCfg {
+  String text;  // testo originale (UTF-8)
+  String disp;  // testo mostrato (solo ASCII)
+  uint32_t rgb = 0xFFFFFF;
+  uint8_t size = 1;  // 1 = piccolo, 2 = grande
+  uint32_t id = 0;   // numero del file immagine
+  uint16_t iw = 0;   // larghezza immagine (0 = messaggio di testo)
+  uint16_t *img = nullptr;  // immagine RGB565, iw x 32 x nf fotogrammi consecutivi
+  uint8_t nf = 1;           // numero fotogrammi (GIF animata se > 1)
+  uint16_t fd = 100;        // ms per fotogramma
+  uint8_t fix = 0;          // 1 = ferma al centro (non scorre)
+  uint16_t sec = 6;         // secondi di permanenza se ferma
+};
+
+struct Weather {
+  bool valid = false;
+  float temp = 0;
+  int hum = 0;
+  int code = 0;
+  bool isDay = true;
+  char name[48] = "";  // nome citta' (solo ASCII)
+  char cc[4] = "";     // codice paese
+  char err[40] = "";
+  int utcOffset = 0;
+  bool haveOffset = false;
+  uint32_t updated = 0;
+  bool haveFc = false;
+  int8_t fcMax[3] = {0, 0, 0};
+  int8_t fcMin[3] = {0, 0, 0};
+  uint8_t fcHum[3] = {0, 0, 0};
+  uint8_t fcCode[3] = {0, 0, 0};
+};
+
+struct GeoEnt {
+  String key;
+  float lat = 0, lon = 0;
+  char name[48] = "";
+  char cc[4] = "";
+  bool bad = false;
+};
+
+enum PType { PG_TIME, PG_WX, PG_CITY, PG_MSG };
+struct Page {
+  PType t;
+  int i;
+};
+
+struct WifiJob {
+  bool pending = false;
+  String ssid;
+  String pass;
+};
+
+struct Trans {
+  bool on;
+  Page from, to;
+  uint32_t start;
+};
+
+// ===================== Stato globale =====================
+Canvas screen, cvA, cvB;  // schermo e le due pagine durante lo scorrimento
+FastServer server;
+volatile uint32_t loopBeat = 0;
+volatile bool setDirty = false, citDirty = false, msgDirty = false;  // salvataggi NVS rimandati al loop
+volatile bool apDirty = false;  // da applicare dal loop: accende/spegne l'hotspot
+Preferences prefs;
+SemaphoreHandle_t mtx;
+
+Settings cfg;
+CityCfg cities[MAXC];
+int nCity = 0;
+MsgCfg msgs[MAXM];
+int nMsg = 0;
+Weather wxs[MAXC];
+
+static const char *LANG_CODE[LANG_N] = {"it", "en", "es", "fr", "de"};
+bool langKnown = false;  // false al primo avvio: la lingua si sceglie nel portale WiFi
+volatile bool geoClear = false;
+volatile bool wxRefresh = true;
+volatile bool replayFlag = false;
+bool forceIntro = true;
+bool needDraw = true;
+
+Page cur = {PG_TIME, 0};
+uint32_t pageSince = 0;
+Trans tr = {false, {PG_TIME, 0}, {PG_TIME, 0}, 0};
+
+WifiJob wifiJob;
+volatile int wifiState = 0;  // 0 nessuna richiesta, 1 in corso, 2 collegato, 3 fallito
+String wifiMsg = "";
+
+tet::Engine engine;
+uint32_t tickNow = 0, tickAcc = 0, lastClockMs = 0;
+
+String urlEncode(const String &s) {
+  String o;
+  const char *hex = "0123456789ABCDEF";
+  for (size_t i = 0; i < s.length(); i++) {
+    uint8_t c = s[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      o += (char)c;
+    } else {
+      o += '%';
+      o += hex[c >> 4];
+      o += hex[c & 15];
+    }
+  }
+  return o;
+}
+
+// ===================== Impostazioni =====================
+#define MAXP 4  // al massimo 4 pannelli collegati insieme
+int layCols = 1, layRows = 1;
+void *allocBig(size_t n) {
+  void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  return p ? p : malloc(n);
+}
+
+void foldMsg(MsgCfg &m) {
+  char buf[200];
+  asciiFold(m.text.c_str(), buf, sizeof(buf));
+  m.disp = buf;
+}
+
+void saveCities() {
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  for (int i = 0; i < nCity; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["n"] = cities[i].name;
+    o["c"] = cities[i].cc;
+    o["f"] = cities[i].fc;
+  }
+  String out;
+  serializeJson(d, out);
+  prefs.putString("cities", out);
+}
+
+void saveMsgs() {
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  for (int i = 0; i < nMsg; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["t"] = msgs[i].text;
+    o["c"] = msgs[i].rgb;
+    o["s"] = msgs[i].size;
+    if (msgs[i].iw) { o["w"] = msgs[i].iw; o["i"] = msgs[i].id; o["n"] = msgs[i].nf; o["d"] = msgs[i].fd; o["x"] = msgs[i].fix; o["u"] = msgs[i].sec; }
+  }
+  String out;
+  serializeJson(d, out);
+  prefs.putString("msgs", out);
+}
+
+void loadSettings() {
+  prefs.begin("clock", false);
+  FFat.begin(true);
+  cfg.fahrenheit = prefs.getBool("f", false);
+  cfg.h12 = prefs.getBool("h12", false);
+  cfg.brightness = prefs.getUChar("br", 150);
+  cfg.autoBright = false;
+  cfg.apOn = prefs.getBool("ap2", false);
+  cfg.timeSecs = prefs.getUShort("tsec", 20);
+  cfg.wxSecs = prefs.getUShort("wsec", 8);
+  cfg.citySecs = prefs.getUShort("csec", 8);
+  cfg.speed = constrain(prefs.getUChar("spd", 6), 1, 10);
+  cfg.trSpeed = constrain(prefs.getUChar("trspd", 5), 1, 10);
+  cfg.msgSpeed = constrain(prefs.getUChar("mspd", 5), 1, 10);
+  cfg.nightOn = prefs.getBool("non", false);
+  cfg.nightStart = constrain(prefs.getUShort("nst", 22 * 60), 0, 1439);
+  cfg.nightEnd = constrain(prefs.getUShort("nen", 7 * 60), 0, 1439);
+  cfg.nightBr = constrain(prefs.getUChar("nbr", 15), 1, 255);
+  cfg.bg = prefs.getUInt("bg", 0) & 0xFFFFFF;
+  cfg.bgBr = constrain((int)prefs.getUChar("bgb", 100), 0, 100);
+  layCols = constrain((int)prefs.getUChar("cols", 1), 1, 4);
+  layRows = constrain((int)prefs.getUChar("rows", 1), 1, 2);
+  if (layRows > layCols || layCols * layRows > MAXP) layCols = layRows = 1;
+  langKnown = prefs.isKey("lang");
+  cfg.lang = constrain(prefs.getUChar("lang", 0), 0, LANG_N - 1);
+
+  nCity = 0;
+  String cj = prefs.getString("cities", "");
+  if (cj.length() > 0) {
+    JsonDocument d;
+    if (!deserializeJson(d, cj)) {
+      for (JsonObject o : d.as<JsonArray>()) {
+        if (nCity >= MAXC) break;
+        cities[nCity].name = o["n"] | "";
+        cities[nCity].cc = o["c"] | "";
+        cities[nCity].fc = o["f"] | true;
+        if (cities[nCity].name.length() > 0) nCity++;
+      }
+    }
+  } else {
+    // versione precedente: una sola citta'
+    String c = prefs.getString("city", "");
+    if (c.length() > 0) {
+      cities[0].name = c;
+      cities[0].cc = prefs.getString("country", "");
+      nCity = 1;
+    }
+  }
+
+  nMsg = 0;
+  String mj = prefs.getString("msgs", "");
+  if (mj.length() > 0) {
+    JsonDocument d;
+    if (!deserializeJson(d, mj)) {
+      for (JsonObject o : d.as<JsonArray>()) {
+        if (nMsg >= MAXM) break;
+        msgs[nMsg].text = o["t"] | "";
+        msgs[nMsg].rgb = o["c"] | 0xFFFFFFu;
+        msgs[nMsg].size = constrain((int)(o["s"] | 1), 1, 2);
+        int iw = o["w"] | 0;
+        if (iw > 0 && iw <= 160) {
+          char fn[24];
+          snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)(o["i"] | 0));
+          File f = FFat.open(fn, "r");
+          int nf = constrain((int)(o["n"] | 1), 1, 64);
+          size_t tot = (size_t)iw * 64 * nf;
+          if (f && f.size() == tot) {
+            uint16_t *buf = (uint16_t *)allocBig(tot);
+            if (buf && f.read((uint8_t *)buf, tot) == tot) {
+              msgs[nMsg].nf = nf;
+              msgs[nMsg].fd = constrain((int)(o["d"] | 100), 30, 5000);
+              msgs[nMsg].fix = (o["x"] | 0) ? 1 : 0;
+              msgs[nMsg].sec = constrain((int)(o["u"] | 6), 1, 120);
+              msgs[nMsg].iw = iw;
+              msgs[nMsg].id = o["i"] | 0;
+              msgs[nMsg].img = buf;
+              msgs[nMsg].disp = "[img]";
+              nMsg++;
+            } else if (buf) free(buf);
+          }
+          if (f) f.close();
+          continue;
+        }
+        foldMsg(msgs[nMsg]);
+        if (msgs[nMsg].disp.length() > 0) nMsg++;
+      }
+    }
+  }
+}
+
+void saveSettings() {
+  prefs.putBool("f", cfg.fahrenheit);
+  prefs.putBool("h12", cfg.h12);
+  prefs.putUChar("br", cfg.brightness);
+  prefs.putBool("auto", cfg.autoBright);
+  prefs.putBool("ap2", cfg.apOn);
+  prefs.putUShort("tsec", cfg.timeSecs);
+  prefs.putUShort("wsec", cfg.wxSecs);
+  prefs.putUShort("csec", cfg.citySecs);
+  prefs.putUChar("spd", cfg.speed);
+  prefs.putUChar("trspd", cfg.trSpeed);
+  prefs.putUChar("mspd", cfg.msgSpeed);
+  prefs.putBool("non", cfg.nightOn);
+  prefs.putUShort("nst", cfg.nightStart);
+  prefs.putUShort("nen", cfg.nightEnd);
+  prefs.putUChar("nbr", cfg.nightBr);
+  prefs.putUInt("bg", cfg.bg);
+  prefs.putUChar("bgb", cfg.bgBr);
+  prefs.putUChar("lang", cfg.lang);
+}
+
+// ===================== Meteo (task su core 0) =====================
+bool httpsGet(const String &url, String &body) {
+  // HTTP semplice: con Bluetooth e Wi-Fi insieme la memoria per HTTPS non basta con margine
+  WiFiClient client;
+  traffic();
+  HTTPClient http;
+  http.setConnectTimeout(8000);
+  http.setTimeout(8000);
+  if (!http.begin(client, url)) return false;
+  int code = http.GET();
+  if (code == HTTP_CODE_OK) body = http.getString();
+  http.end();
+  traffic();
+  return code == HTTP_CODE_OK;
+}
+
+// Memoria delle coordinate gia' trovate (evita di richiedere ogni volta la geocodifica)
+GeoEnt geoCache[MAXC + 2];
+int geoCount = 0, geoNext = 0;
+
+GeoEnt *geoFind(const String &key) {
+  for (int i = 0; i < geoCount; i++)
+    if (geoCache[i].key == key) return &geoCache[i];
+  return nullptr;
+}
+
+GeoEnt *geoAdd() {
+  int idx;
+  if (geoCount < MAXC + 2) {
+    idx = geoCount++;
+  } else {
+    idx = geoNext;
+    geoNext = (geoNext + 1) % (MAXC + 2);
+  }
+  geoCache[idx] = GeoEnt();
+  return &geoCache[idx];
+}
+
+// Scrive un errore sulla citta' i, solo se in quel posto c'e' ancora la stessa citta'
+void setWxError(int i, const String &city, const String &cc, const char *msg, bool invalidate) {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < nCity && cities[i].name == city && cities[i].cc == cc) {
+    strlcpy(wxs[i].err, msg, sizeof(wxs[i].err));
+    if (invalidate) wxs[i].valid = false;
+  }
+  xSemaphoreGive(mtx);
+}
+
+bool fetchCity(int i, const String &city, const String &cc) {
+  if (city.length() == 0) return false;
+  String key = city + "|" + cc + "|" + LANG_CODE[cfg.lang];
+  GeoEnt *ge = geoFind(key);
+  if (!ge) {
+    String url = "http://geocoding-api.open-meteo.com/v1/search?name=" + urlEncode(city) +
+                 "&count=1&language=" + String(LANG_CODE[cfg.lang]) + "&format=json";
+    if (cc.length() == 2) url += "&countryCode=" + cc;
+    String body;
+    if (!httpsGet(url, body)) {
+      setWxError(i, city, cc, "e_net", false);
+      return false;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, body)) {
+      setWxError(i, city, cc, "e_resp", false);
+      return false;
+    }
+    ge = geoAdd();
+    ge->key = key;
+    if (!doc["results"][0].is<JsonObject>()) {
+      ge->bad = true;  // evita di richiedere di continuo una citta' inesistente
+    } else {
+      JsonObject r = doc["results"][0];
+      ge->lat = r["latitude"] | 0.0f;
+      ge->lon = r["longitude"] | 0.0f;
+      asciiFold(r["name"] | "", ge->name, sizeof(ge->name));
+      asciiFold(r["country_code"] | "", ge->cc, sizeof(ge->cc));
+    }
+  }
+  if (ge->bad) {
+    setWxError(i, city, cc, "e_geo", true);
+    return false;
+  }
+
+  char url[360];
+  snprintf(url, sizeof(url),
+           "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+           "&current=temperature_2m,relative_humidity_2m,weather_code,is_day"
+           "&daily=weather_code,temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean"
+           "&forecast_days=1&timezone=auto",
+           ge->lat, ge->lon);
+  String body;
+  if (!httpsGet(String(url), body)) {
+    setWxError(i, city, cc, "e_wx", false);
+    return false;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, body) || !doc["current"].is<JsonObject>()) {
+    setWxError(i, city, cc, "e_resp", false);
+    return false;
+  }
+  JsonObject c = doc["current"];
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < nCity && cities[i].name == city && cities[i].cc == cc) {
+    Weather &w = wxs[i];
+    w.temp = c["temperature_2m"] | 0.0f;
+    w.hum = c["relative_humidity_2m"] | 0;
+    w.code = c["weather_code"] | 0;
+    w.isDay = (c["is_day"] | 1) == 1;
+    w.utcOffset = doc["utc_offset_seconds"] | 0;
+    w.haveOffset = true;
+    JsonObject dd = doc["daily"];
+    w.haveFc = false;
+    if (w.haveFc)
+      for (int k = 0; k < 3; k++) {
+        w.fcMax[k] = (int8_t)lroundf(dd["temperature_2m_max"][k] | 0.0f);
+        w.fcMin[k] = (int8_t)lroundf(dd["temperature_2m_min"][k] | 0.0f);
+        w.fcHum[k] = (uint8_t)constrain((int)lroundf(dd["relative_humidity_2m_mean"][k] | 0.0f), 0, 99);
+        w.fcCode[k] = (uint8_t)(dd["weather_code"][k] | 0);
+      }
+    strlcpy(w.name, ge->name, sizeof(w.name));
+    strlcpy(w.cc, ge->cc, sizeof(w.cc));
+    w.err[0] = 0;
+    w.updated = millis();
+    w.valid = true;
+  }
+  xSemaphoreGive(mtx);
+  return true;
+}
+
+void weatherTask(void *) {
+  uint32_t nextDue = 0;
+  for (;;) {
+    if (WiFi.status() == WL_CONNECTED && (wxRefresh || (int32_t)(millis() - nextDue) >= 0)) {
+      wxRefresh = false;
+      if (geoClear) {
+        geoClear = false;
+        geoCount = 0;
+        geoNext = 0;
+      }
+      String cn[MAXC], cc[MAXC];
+      int n;
+      xSemaphoreTake(mtx, portMAX_DELAY);
+      n = nCity;
+      for (int i = 0; i < n; i++) {
+        cn[i] = cities[i].name;
+        cc[i] = cities[i].cc;
+      }
+      xSemaphoreGive(mtx);
+      bool allOk = true;
+      for (int i = 0; i < n; i++) {
+        if (!fetchCity(i, cn[i], cc[i])) allOk = false;
+        if (wxRefresh) break;  // l'elenco e' cambiato: ricomincio subito
+      }
+      nextDue = millis() + (allOk ? WEATHER_REFRESH_MS : 60000UL);
+    }
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
+
+bool getWx(int i, Weather &out) {
+  bool ok = false;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i >= 0 && i < nCity) {
+    out = wxs[i];
+    ok = out.valid;
+  }
+  xSemaphoreGive(mtx);
+  return ok;
+}
+
+// ===================== Ora locale =====================
+// Ora della citta' principale (o dell'Italia finche' non e' nota)
+bool getLocal(struct tm &tmv) {
+  time_t now = time(nullptr);
+  if (now < 1700000000) return false;  // NTP non ancora sincronizzato
+  bool have = false;
+  int off = 0;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (nCity > 0) {
+    have = wxs[0].haveOffset;
+    off = wxs[0].utcOffset;
+  }
+  xSemaphoreGive(mtx);
+  if (have) {
+    time_t l = now + off;
+    gmtime_r(&l, &tmv);
+  } else {
+    localtime_r(&now, &tmv);
+  }
+  return true;
+}
+
+// Durata di un "tick" dell'animazione in ms, in base alla velocita' 1..10
+uint32_t tickMs() {
+  static const uint8_t T[10] = {140, 105, 80, 62, 48, 38, 30, 23, 17, 12};
+  int s = constrain((int)cfg.speed, 1, 10);
+  return T[s - 1];
+}
+
+// Durata dello scorrimento tra le pagine, in base alla velocita' 1..10
+uint32_t trMs() {
+  static const uint16_t T[10] = {1600, 1300, 1050, 850, 700, 580, 470, 370, 280, 200};
+  return T[constrain((int)cfg.trSpeed, 1, 10) - 1];
+}
+
+// Pixel al secondo dei messaggi scorrevoli
+uint32_t msgPps() {
+  static const uint16_t T[10] = {18, 26, 36, 48, 62, 78, 96, 118, 142, 170};
+  return T[constrain((int)cfg.msgSpeed, 1, 10) - 1];
+}
+
+void advanceTicks(uint32_t now) {
+  uint32_t dt = now - lastClockMs;
+  lastClockMs = now;
+  if (dt > 200) dt = 200;  // dopo una pausa lunga non far scattare tanti tick insieme
+  tickAcc += dt;
+  uint32_t tm = tickMs();
+  while (tickAcc >= tm) {
+    tickAcc -= tm;
+    tickNow++;
+  }
+}
+
+void computeDigits(const struct tm &t, int d[4]) {
+  int h = t.tm_hour;
+  if (cfg.h12) {
+    h %= 12;
+    if (h == 0) h = 12;
+  }
+  d[0] = (cfg.h12 && h < 10) ? -1 : h / 10;
+  d[1] = h % 10;
+  d[2] = t.tm_min / 10;
+  d[3] = t.tm_min % 10;
+}
+
+// ---------- Bluetooth ----------
+static BLEUUID SVC_W("0000fa02-0000-1000-8000-00805f9b34fb");
+static BLEUUID CH_N("0000fa03-0000-1000-8000-00805f9b34fb");
+struct Panel {
+  BLEClient *client = nullptr;
+  BLERemoteCharacteristic *wr = nullptr;
+  BLEAdvertisedDevice *found = nullptr;
+  volatile int ack = 0;
+  String name = "";
+  String saved = "";  // indirizzo scelto; vuoto = (solo pannello 1) il primo "LED_BLE_..."
+  uint32_t nextTry = 0;
+  // invio in parallelo (solo con piu' pannelli)
+  uint8_t *fb = nullptr;      // PNG pronto
+  uint32_t *tile = nullptr;   // 32x32 da inviare
+  volatile bool pending = false;
+  uint8_t tileBr = 150;
+  uint32_t pendSum = 0, last = 0, lastSend = 0;
+  uint8_t lastB = 0;
+  BLERemoteCharacteristic *lastWr = nullptr;
+  TaskHandle_t task = nullptr;
+};
+Panel P[MAXP];
+int nPan = 1;            // pannelli in uso (colonne x righe)
+int vw = PW, vh = PH;    // dimensioni dello schermo grande in pixel
+static BigCv big, bigA, bigB;
+volatile uint32_t identUntil[MAXP];
+volatile bool scanning = false;
+
+static void notifyP(Panel &p, uint8_t *d, size_t n) {
+  if (n >= 5 && d[0] == 0x05 && d[2] == 0x02) p.ack = 3;
+  else if (n >= 8 && d[2] == 0x05) p.ack = 2;
+  else if (n >= 11) p.ack = 1;
+}
+template <int N>
+static void onNotifyN(BLERemoteCharacteristic *, uint8_t *d, size_t n, bool) { notifyP(P[N], d, n); }
+typedef void (*NotifyFn)(BLERemoteCharacteristic *, uint8_t *, size_t, bool);
+static const NotifyFn NOTIFY[MAXP] = {onNotifyN<0>, onNotifyN<1>, onNotifyN<2>, onNotifyN<3>};
+
+bool panOk(int i) { return P[i].client && P[i].client->isConnected() && P[i].wr; }
+bool panelOk() {  // almeno un pannello collegato
+  for (int i = 0; i < nPan; i++) if (panOk(i)) return true;
+  return false;
+}
+int panelsOk() {
+  int n = 0;
+  for (int i = 0; i < nPan; i++) if (panOk(i)) n++;
+  return n;
+}
+String panelLabel() {
+  String o;
+  int n = 0;
+  for (int i = 0; i < nPan; i++)
+    if (panOk(i)) { if (n++) o += ", "; o += P[i].name; }
+  if (nPan > 1 && n) o = String(n) + "/" + String(nPan) + ": " + o;
+  return o;
+}
+
+// Dispositivi visti durante l'ultima ricerca (per sceglierli dalla pagina web)
+struct BleDev { char addr[18]; char name[25]; int rssi; };
+#define MAXB 30
+BleDev bleList[MAXB];
+volatile int bleCount = 0;
+volatile bool userScan = false, bleScanReq = false;
+
+static bool wantAddr(int i, const String &addr, const String &name) {
+  if (i >= nPan) return false;
+  if (P[i].saved.length()) return addr == P[i].saved;
+  if (i != 0 || !name.startsWith("LED_BLE_")) return false;
+  for (int j = 1; j < nPan; j++) if (P[j].saved == addr) return false;  // e' di un altro posto
+  return true;
+}
+static bool needScan() {
+  for (int i = 0; i < nPan; i++)
+    if ((i == 0 || P[i].saved.length()) && !panOk(i) && !P[i].found) return true;
+  return false;
+}
+
+class ScanCb : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice d) override {
+    String name = d.getName().c_str();
+    String addr = d.getAddress().toString().c_str();
+    if (xSemaphoreTake(mtx, pdMS_TO_TICKS(30)) != pdTRUE) return;
+    int k = 0;
+    while (k < bleCount && addr != bleList[k].addr) k++;
+    if (k == MAXB && name.length())  // elenco pieno: chi ha un nome prende il posto di un anonimo
+      for (int j = 0; j < MAXB; j++)
+        if (!bleList[j].name[0]) {
+          k = j;
+          strlcpy(bleList[k].addr, addr.c_str(), sizeof(bleList[k].addr));
+          Serial.println("BLE: " + addr + "  " + name);
+          break;
+        }
+    if (k == bleCount && bleCount < MAXB) {
+      strlcpy(bleList[k].addr, addr.c_str(), sizeof(bleList[k].addr));
+      bleList[k].name[0] = 0;
+      bleCount = k + 1;
+      Serial.println("BLE: " + addr + "  " + name);
+    }
+    if (k < bleCount) {
+      bleList[k].rssi = d.getRSSI();
+      if (name.length()) asciiFold(name.c_str(), bleList[k].name, sizeof(bleList[k].name));
+    }
+    xSemaphoreGive(mtx);
+    for (int i = 0; i < nPan; i++)
+      if (wantAddr(i, addr, name) && !P[i].found && !(P[i].client && P[i].client->isConnected())) P[i].found = new BLEAdvertisedDevice(d);
+    if (!userScan && !needScan()) { BLEDevice::getScan()->stop(); scanning = false; }
+  }
+};
+
+bool waitAck(Panel &p, int v, uint32_t ms) {
+  uint32_t t = millis();
+  while (p.ack != v && millis() - t < ms) delay(5);
+  return p.ack == v;
+}
+
+void scanDone(BLEScanResults) {
+  BLEDevice::getScan()->clearResults();
+  userScan = false;
+  scanning = false;
+}
+
+// La ricerca gira in sottofondo: la pagina web resta raggiungibile
+bool connectPanel(int i) {
+  Panel &p = P[i];
+  if (panOk(i)) return true;
+  p.wr = nullptr;
+  if (scanning) return false;
+  if (!p.found) {
+    BLEDevice::getScan()->clearResults();
+    scanning = true;
+    if (!BLEDevice::getScan()->start(4, scanDone, false)) scanning = false;
+    return false;
+  }
+  p.name = p.found->getName().c_str();
+  if (!p.name.length()) p.name = p.found->getAddress().toString().c_str();
+  Serial.println("Pannello " + String(i + 1) + " trovato: " + p.name);
+  if (!p.client) p.client = BLEDevice::createClient();
+  bool linked = p.client->connect(p.found);
+  delete p.found; p.found = nullptr;
+  if (!linked) { Serial.println("Connessione al pannello fallita"); return false; }
+  p.client->setMTU(512);
+  BLERemoteCharacteristic *nt = nullptr;
+  for (auto &s : *p.client->getServices()) {
+    for (auto &c : *s.second->getCharacteristics()) {
+      if (c.second->getUUID().equals(SVC_W)) p.wr = c.second;
+      if (c.second->getUUID().equals(CH_N)) nt = c.second;
+    }
+  }
+  if (!p.wr || !nt) { p.client->disconnect(); p.wr = nullptr; return false; }
+  nt->registerForNotify(NOTIFY[i]);
+  delay(200);
+  uint8_t h1[] = {0x08, 0x00, 0x01, 0x80, 0x0E, 0x06, 0x32, 0x00};
+  uint8_t h2[] = {0x04, 0x00, 0x05, 0x80};
+  p.ack = 0; p.wr->writeValue(h1, sizeof(h1), false);
+  if (!waitAck(p, 1, 5000)) { p.client->disconnect(); p.wr = nullptr; return false; }
+  p.ack = 0; p.wr->writeValue(h2, sizeof(h2), false);
+  waitAck(p, 2, 2000);  // alcuni pannelli non rispondono
+  p.lastWr = nullptr;
+  return true;
+}
+
+uint8_t curBright = 150;
+uint32_t crc32b(const uint8_t *d, size_t n) {
+  uint32_t c = 0xFFFFFFFF;
+  while (n--) {
+    c ^= *d++;
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320 & (0 - (c & 1)));
+  }
+  return ~c;
+}
+void be32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+size_t chunk(uint8_t *o, const char *type, const uint8_t *d, size_t n) {
+  be32(o, n); memcpy(o + 4, type, 4); memmove(o + 8, d, n);
+  be32(o + 8 + n, crc32b(o + 4, n + 4));
+  return n + 12;
+}
+// PNG con deflate "Huffman fisso" + ripetizioni: come i PNG normali, ma senza buffer intermedi
+// src = 32x32 pixel 0xRRGGBB (riga dopo riga, passo "stride"); il nero e' lo sfondo
+static inline uint8_t rawAt(const uint32_t *src, int stride, uint8_t br, int i) {
+  int row = i / 97, col = i % 97;
+  if (!col) return 0;
+  int px = (col - 1) / 3, ch = (col - 1) % 3;
+  uint32_t c = src[row * stride + px];
+  if (!c) return ((cfg.bg >> (16 - 8 * ch)) & 255) * cfg.bgBr / 100 * br / 255;  // sfondo: regolazione propria
+  return ((c >> (16 - 8 * ch)) & 255) * br / 255;
+}
+struct BitW {
+  uint8_t *p; uint32_t acc; int n;
+  void bits(uint32_t v, int k) { acc |= v << n; n += k; while (n >= 8) { *p++ = acc & 255; acc >>= 8; n -= 8; } }
+  void code(uint32_t c, int k) { uint32_t r = 0; for (int i = 0; i < k; i++) r |= ((c >> i) & 1) << (k - 1 - i); bits(r, k); }
+  void lit(int v) {
+    if (v < 144) code(0x30 + v, 8);
+    else if (v < 256) code(0x190 + v - 144, 9);
+    else if (v < 280) code(v - 256, 7);
+    else code(0xC0 + v - 280, 8);
+  }
+};
+size_t makePng(uint8_t *o, const uint32_t *src, int stride, uint8_t br) {
+  static const uint16_t LB[29] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+  static const uint8_t LE[29] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+  uint8_t *z = o + 8 + 25 + 8;  // composto direttamente al suo posto
+  const int RAW = 32 * 97;
+  z[0] = 0x78; z[1] = 0x9C;
+  BitW w = {z + 2, 0, 0};
+  w.bits(1, 1); w.bits(1, 2);  // ultimo blocco, Huffman fisso
+  uint32_t a = 1, b = 0;
+  int i = 0;
+  while (i < RAW) {
+    int m = 0;
+    if (i >= 3) while (m < 258 && i + m < RAW && rawAt(src, stride, br, i + m) == rawAt(src, stride, br, i + m - 3)) m++;
+    int adv = 1;
+    if (m >= 3) {
+      int k = 28; while (LB[k] > m) k--;
+      w.lit(257 + k); if (LE[k]) w.bits(m - LB[k], LE[k]);
+      w.code(2, 5);  // distanza 3
+      adv = m;
+    } else w.lit(rawAt(src, stride, br, i));
+    for (int j = 0; j < adv; j++) { a = (a + rawAt(src, stride, br, i + j)) % 65521; b = (b + a) % 65521; }
+    i += adv;
+  }
+  w.lit(256);
+  if (w.n) w.bits(0, 8 - w.n);
+  uint8_t *pp = w.p;
+  be32(pp, (b << 16) | a); pp += 4;
+  size_t zlen = pp - z;
+  const uint8_t sig[] = {137, 80, 78, 71, 13, 10, 26, 10};
+  const uint8_t ihdr[] = {0, 0, 0, 32, 0, 0, 0, 32, 8, 2, 0, 0, 0};
+  memcpy(o, sig, 8);
+  size_t n = 8;
+  n += chunk(o + n, "IHDR", ihdr, 13);
+  n += chunk(o + n, "IDAT", z, zlen);
+  n += chunk(o + n, "IEND", ihdr, 0);
+  return n;
+}
+bool sendFrame(Panel &p, const uint32_t *src, int stride, uint8_t br) {
+  if (!p.wr || !p.client->isConnected()) return false;
+  uint8_t *fbuf = p.fb;
+  size_t len = makePng(fbuf + 15, src, stride, br), total = len + 15;
+  uint32_t crc = crc32b(fbuf + 15, len);
+  uint8_t h[15] = {(uint8_t)total, (uint8_t)(total >> 8), 2, 0, 0, (uint8_t)len, (uint8_t)(len >> 8), 0, 0,
+                   (uint8_t)crc, (uint8_t)(crc >> 8), (uint8_t)(crc >> 16), (uint8_t)(crc >> 24), 0, 0x65};
+  memcpy(fbuf, h, 15);
+  size_t step = p.client->getMTU() > 23 ? p.client->getMTU() - 3 : 20;
+  p.ack = 0;
+  for (size_t i = 0; i < total && p.client->isConnected(); i += step)
+    p.wr->writeValue(fbuf + i, min(step, total - i), true);
+  bool okAck = waitAck(p, 3, 5000);
+  if (!okAck) Serial.println("Pannello: nessuna conferma, mi ricollego");
+  if (!okAck) { p.client->disconnect(); p.wr = nullptr; return false; }
+  return true;
+}
+
+// Con piu' pannelli ognuno ha un suo compito che spedisce l'immagine: i collegamenti lavorano insieme
+static void panelTask(void *arg) {
+  Panel *p = (Panel *)arg;
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (!p->pending) continue;
+    bool ok = false;
+    if (p->wr && p->client && p->client->isConnected()) ok = sendFrame(*p, p->tile, 32, p->tileBr);
+    if (ok) { p->last = p->pendSum; p->lastB = p->tileBr; p->lastWr = p->wr; p->lastSend = millis(); }
+    p->pending = false;
+  }
+}
+
+// ===================== Vista live (pagina /live) =====================
+// Ogni 66 ms (solo se qualcuno sta guardando) salva lo schermo in un piccolo archivio circolare
+#define LF 6
+#define MAXPIX 4096  // massimo di pixel dello schermo grande (4 pannelli)
+static uint16_t *liveRing = nullptr;  // LF fotogrammi da MAXPIX pixel, in PSRAM
+static int liveW = PW, liveH = PH;
+static uint32_t liveSeq = 0;
+static uint32_t liveUntil = 0;
+static uint32_t liveLast = 0;
+static portMUX_TYPE liveMux = portMUX_INITIALIZER_UNLOCKED;
+
+static void liveCapture() {
+  uint32_t m = millis();
+  if (!liveRing || (int32_t)(liveUntil - m) <= 0 || m - liveLast < 66) return;
+  liveLast = m;
+  uint32_t bgs = (((cfg.bg >> 16) & 255) * cfg.bgBr / 100) << 16 | (((cfg.bg >> 8) & 255) * cfg.bgBr / 100) << 8 | ((cfg.bg & 255) * cfg.bgBr / 100);
+  const int W = vw, H = vh;
+  const bool multi = nPan > 1 && big.px;
+  portENTER_CRITICAL(&liveMux);
+  if (liveW != W || liveH != H) { liveW = W; liveH = H; liveSeq = 0; }  // cambio disposizione: si riparte
+  uint16_t *d = liveRing + (size_t)((liveSeq + 1) % LF) * MAXPIX;
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      uint32_t c = multi ? big.px[y * W + x] : screen.px[y][x];
+      if (!c) c = bgs;
+      d[y * W + x] = (uint16_t)(((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31));
+    }
+  liveSeq++;
+  portEXIT_CRITICAL(&liveMux);
+}
+
+struct TileCv {
+  uint32_t *p;
+  void rect(int x, int y, int w, int h, uint32_t c) {
+    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if ((unsigned)(x + i) < 32 && (unsigned)(y + j) < 32) p[(y + j) * 32 + x + i] = c;
+  }
+};
+static void drawIdent(uint32_t *t, int i) {  // il numero del pannello, per riconoscerlo
+  memset(t, 0, 32 * 32 * 4);
+  TileCv g{t};
+  char s[2] = {(char)('1' + i), 0};
+  textT(g, 32, s, 10, 6, 0xFFFFFF, 4);
+}
+static uint32_t fnv(const uint32_t *p, int n) {
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+  return h;
+}
+
+// Invia lo schermo solo se e' cambiato rispetto all'ultimo fotogramma confermato
+void flip() {
+  liveCapture();
+  if (nPan <= 1) {
+    Panel &p = P[0];
+    if (!panOk(0)) { p.lastWr = nullptr; return; }
+    if (millis() - p.lastSend < 50) return;  // pausa minima tra due fotogrammi
+    uint32_t sum = crc32b((const uint8_t *)screen.px, sizeof(screen.px));
+    // anche se lo schermo non cambia, rispedisce ogni 3 s: cosi' si accorge subito se il pannello e' stato spento/riacceso
+    if (p.wr == p.lastWr && curBright == p.lastB && sum == p.last && millis() - p.lastSend < 3000) return;
+    if (sendFrame(p, &screen.px[0][0], PW, curBright)) { p.last = sum; p.lastB = curBright; p.lastWr = p.wr; p.lastSend = millis(); }
+    return;
+  }
+  static uint32_t lastRun = 0;
+  if (!big.px || millis() - lastRun < 30) return;
+  lastRun = millis();
+  for (int i = 0; i < nPan; i++) {
+    Panel &p = P[i];
+    if (!panOk(i)) { p.lastWr = nullptr; continue; }
+    if (p.pending || !p.tile || !p.fb) continue;
+    int tx = i % layCols, ty = i / layCols;
+    for (int y = 0; y < 32; y++) memcpy(p.tile + y * 32, big.px + (ty * 32 + y) * vw + tx * 32, 32 * 4);
+    if (identUntil[i] && (int32_t)(identUntil[i] - millis()) > 0) drawIdent(p.tile, i);
+    uint32_t sum = fnv(p.tile, 1024);
+    if (p.wr == p.lastWr && curBright == p.lastB && sum == p.last && millis() - p.lastSend < 3000) continue;
+    p.tileBr = curBright;
+    p.pendSum = sum;
+    p.pending = true;
+    xTaskNotifyGive(p.task);
+  }
+}
+
+// ===================== Luminosita' =====================
+void updateBrightness() {
+  int target = cfg.brightness;
+  struct tm lt;
+  bool night = false;
+  if (cfg.nightOn && getLocal(lt)) {
+    int m = lt.tm_hour * 60 + lt.tm_min;
+    if (cfg.nightStart == cfg.nightEnd) night = false;
+    else if (cfg.nightStart < cfg.nightEnd) night = m >= cfg.nightStart && m < cfg.nightEnd;
+    else night = m >= cfg.nightStart || m < cfg.nightEnd;  // fascia a cavallo della mezzanotte
+  }
+  curBright = night ? cfg.nightBr : target;
+}
+// ===================== Pagine =====================
+// Scritta scorrevole di servizio (indirizzo, avvisi): bloccante
+void showScroll(const String &s, uint32_t col) {
+  if (!panelOk()) return;
+  uint32_t t0 = millis();
+  const int K = layRows;
+  int total = vw + msgWidth(s.c_str(), 1) * K;
+  for (int x = 0; x < total && panelOk(); x = (millis() - t0) * 30 * K / 1000) {
+    if (nPan > 1) pageMsgBig(big, s.c_str(), col, 1, x, K);
+    else pageMsg(screen, s.c_str(), col, 1, x);
+    flip();
+    loopBeat = millis();
+    delay(10);
+  }
+}
+
+View viewOf(const Weather &w) {
+  float v = cfg.fahrenheit ? w.temp * 9.0f / 5.0f + 32.0f : w.temp;
+  return View{w.name, w.temp, (int)lroundf(v), w.hum, w.code, w.isDay};
+}
+
+uint32_t msgDurationMs(int i) {
+  uint32_t wpx = 0;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i >= 0 && i < nMsg) {
+    if (msgs[i].iw && msgs[i].fix) {
+      uint32_t ms = (uint32_t)msgs[i].sec * 1000u;
+      xSemaphoreGive(mtx);
+      return ms;
+    }
+    wpx = (msgs[i].iw ? msgs[i].iw : msgWidth(msgs[i].disp.c_str(), msgs[i].size)) * layRows;
+  }
+  xSemaphoreGive(mtx);
+  return wpx ? (uint32_t)(vw + wpx) * 1000u / msgPps() + 400 : 0;
+}
+
+void paintTime(Canvas &g, bool colon, const struct tm &t) {
+  g.clear();
+  engine.render(tickNow, SLOT_X, [&](int x, int y, int k) { g.put(x, y, PIECE_RGB[k]); });
+  char day[12];
+  int lg = constrain((int)cfg.lang, 0, LANG_N - 1);
+  snprintf(day, sizeof(day), "%s %d", DAYN[lg][t.tm_wday], t.tm_mday);
+  clockExtras(g, colon, cfg.h12 && t.tm_hour >= 12, day, MONN[lg][t.tm_mon]);
+}
+
+// el = ms dall'inizio della pagina
+void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct tm &tmv) {
+  Weather w;
+  switch (p.t) {
+    case PG_TIME:
+      paintTime(g, ((now / 500) & 1) == 0, tmv);
+      break;
+    case PG_WX:
+      if (getWx(p.i, w)) pageWeather(g, viewOf(w), now);
+      else g.clear();
+      break;
+    case PG_CITY:
+      if (getWx(p.i, w)) {
+        time_t l = time(nullptr) + w.utcOffset;
+        struct tm tt;
+        gmtime_r(&l, &tt);
+        int h = tt.tm_hour;
+        if (cfg.h12) { h %= 12; if (h == 0) h = 12; }
+        pageCity(g, viewOf(w), h, tt.tm_min, ((now / 500) & 1) == 0, now);
+      } else g.clear();
+      break;
+    case PG_MSG: {
+      MsgCfg m;
+      xSemaphoreTake(mtx, portMAX_DELAY);
+      bool ok = p.i >= 0 && p.i < nMsg;
+      if (ok && msgs[p.i].iw) {  // immagine: disegnata col blocco preso, il buffer non puo' sparire
+        const MsgCfg &mi = msgs[p.i];
+        int fr = mi.nf > 1 ? (int)((el / mi.fd) % mi.nf) : 0;
+        int sc = mi.fix ? PW - (PW - (int)mi.iw) / 2 : (int)(el * msgPps() / 1000u);
+        pageImg(g, mi.img + (size_t)fr * mi.iw * 32, mi.iw, sc);
+        xSemaphoreGive(mtx);
+        break;
+      }
+      if (ok) m = msgs[p.i];
+      xSemaphoreGive(mtx);
+      if (ok) pageMsg(g, m.disp.c_str(), m.rgb, m.size, (int)(el * msgPps() / 1000u));
+      else g.clear();
+      break;
+    }
+  }
+}
+
+// ---------- Piu' pannelli: schermo grande ----------
+static Canvas cvT;  // pagina 32x32 di appoggio
+static int dashOff = 0;
+void paintBigPage(BigCv &g, const Page &p, uint32_t now, uint32_t el, const struct tm &tmv) {
+  g.clear();
+  const int K = layRows;
+  if (p.t == PG_MSG) {
+    MsgCfg m;
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    bool ok = p.i >= 0 && p.i < nMsg;
+    if (ok && msgs[p.i].iw) {  // immagine: disegnata col blocco preso, il buffer non puo' sparire
+      const MsgCfg &mi = msgs[p.i];
+      int fr = mi.nf > 1 ? (int)((el / mi.fd) % mi.nf) : 0;
+      int x0 = mi.fix ? (vw - (int)mi.iw * K) / 2 : vw - (int)(el * msgPps() / 1000u);
+      pageImgBig(g, mi.img + (size_t)fr * mi.iw * 32, mi.iw, x0, K);
+      xSemaphoreGive(mtx);
+      return;
+    }
+    if (ok) m = msgs[p.i];
+    xSemaphoreGive(mtx);
+    if (ok) pageMsgBig(g, m.disp.c_str(), m.rgb, m.size, (int)(el * msgPps() / 1000u), K);
+    return;
+  }
+  if (layCols == layRows) {  // 2x2: la pagina intera, ingrandita
+    paintPage(cvT, p, now, el, tmv);
+    blitScaled(g, cvT, 0, 0, K);
+    return;
+  }
+  // in fila: un riquadro per pagina (ora, poi le citta' a rotazione)
+  paintPage(cvT, Page{PG_TIME, 0}, now, el, tmv);
+  blitScaled(g, cvT, 0, 0, 1);
+  int idx[MAXC], nOk = 0;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  for (int i = 0; i < nCity; i++)
+    if (wxs[i].valid && wxs[i].haveOffset) idx[nOk++] = i;
+  xSemaphoreGive(mtx);
+  for (int s = 1; s < nPan && nOk; s++) {
+    int c = idx[(dashOff + s - 1) % nOk];
+    paintPage(cvT, c == 0 ? Page{PG_WX, 0} : Page{PG_CITY, c}, now, el, tmv);
+    blitScaled(g, cvT, s * PW, 0, 1);
+  }
+}
+void handleStatus() {
+  traffic();
+  JsonDocument d;
+  d["panel"] = panelLabel();
+  struct tm t;
+  char tb[12] = "--:--:--";
+  if (getLocal(t)) strftime(tb, sizeof(tb), "%H:%M:%S", &t);
+  d["ip"] = WiFi.localIP().toString();
+  d["heap"] = ESP.getFreeHeap() / 1024;
+  d["up"] = (uint32_t)(millis() / 1000);
+  d["ssid"] = WiFi.SSID();
+  d["rssi"] = WiFi.RSSI();
+  d["time"] = tb;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  JsonArray ca = d["cities"].to<JsonArray>();
+  for (int i = 0; i < nCity; i++) {
+    const Weather &w = wxs[i];
+    JsonObject o = ca.add<JsonObject>();
+    char place[64];
+    if (w.valid && w.cc[0])
+      snprintf(place, sizeof(place), "%s, %s", w.name, w.cc);
+    else if (w.valid)
+      snprintf(place, sizeof(place), "%s", w.name);
+    else
+      snprintf(place, sizeof(place), "%s", cities[i].name.c_str());
+    o["n"] = cities[i].name;
+    o["fc"] = cities[i].fc;
+    o["place"] = place;
+    o["ok"] = w.valid;
+    o["temp"] = w.temp;
+    o["hum"] = w.hum;
+    o["code"] = w.code;
+    o["err"] = w.err;
+    o["age"] = w.valid ? (int)((millis() - w.updated) / 1000) : -1;
+  }
+  JsonArray ma = d["msgs"].to<JsonArray>();
+  for (int i = 0; i < nMsg; i++) {
+    JsonObject o = ma.add<JsonObject>();
+    char hx[10];
+    snprintf(hx, sizeof(hx), "#%06X", (unsigned)(msgs[i].rgb & 0xFFFFFF));
+    o["t"] = msgs[i].text;
+    o["c"] = hx;
+    o["s"] = msgs[i].size;
+    if (msgs[i].iw) { o["w"] = msgs[i].iw; o["n"] = msgs[i].nf; o["d"] = msgs[i].fd; o["x"] = msgs[i].fix; o["u"] = msgs[i].sec; }
+  }
+  JsonObject c = d["cfg"].to<JsonObject>();
+  c["f"] = cfg.fahrenheit;
+  c["h12"] = cfg.h12;
+  c["br"] = cfg.brightness;
+  c["auto"] = cfg.autoBright;
+  c["ap"] = cfg.apOn;
+  c["spd"] = cfg.speed;
+  c["trspd"] = cfg.trSpeed;
+  c["mspd"] = cfg.msgSpeed;
+  c["tsec"] = cfg.timeSecs;
+  c["wsec"] = cfg.wxSecs;
+  c["csec"] = cfg.citySecs;
+  c["non"] = cfg.nightOn;
+  c["nst"] = cfg.nightStart;
+  c["nen"] = cfg.nightEnd;
+  c["nbr"] = cfg.nightBr;
+  {
+    char bgx[10];
+    snprintf(bgx, sizeof(bgx), "#%06X", (unsigned)(cfg.bg & 0xFFFFFF));
+    c["bg"] = bgx;
+    c["bgb"] = cfg.bgBr;
+    c["cols"] = layCols;
+    c["rows"] = layRows;
+  }
+  c["lang"] = cfg.lang;
+  xSemaphoreGive(mtx);
+  String out;
+  serializeJson(d, out);
+  server.send(200, "application/json", out);
+}
+
+void handleConfig() {
+  traffic();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  cfg.fahrenheit = server.arg("units") == "F";
+  cfg.h12 = server.arg("fmt") == "12";
+  cfg.autoBright = false;
+  {
+    bool a = server.arg("ap") != "0";
+    if (a != cfg.apOn) apDirty = true;
+    cfg.apOn = a;
+  }
+  cfg.brightness = constrain(server.arg("br").toInt(), 5, 255);
+  cfg.speed = constrain(server.arg("spd").toInt(), 1, 10);
+  cfg.trSpeed = constrain(server.arg("trspd").toInt(), 1, 10);
+  cfg.msgSpeed = constrain(server.arg("mspd").toInt(), 1, 10);
+  cfg.timeSecs = constrain(server.arg("tsec").toInt(), 5, 300);
+  cfg.wxSecs = constrain(server.arg("wsec").toInt(), 3, 120);
+  cfg.citySecs = constrain(server.arg("csec").toInt(), 3, 120);
+  cfg.nightOn = server.arg("non") == "1";
+  cfg.nightStart = constrain(server.arg("nst").toInt(), 0, 1439);
+  cfg.nightEnd = constrain(server.arg("nen").toInt(), 0, 1439);
+  cfg.nightBr = constrain(server.arg("nbr").toInt(), 1, 255);
+  if (server.hasArg("bgb")) cfg.bgBr = constrain(server.arg("bgb").toInt(), 0, 100);
+  {
+    String bg = server.arg("bg");
+    if (bg.length() == 7 && bg[0] == '#') cfg.bg = (uint32_t)strtoul(bg.c_str() + 1, nullptr, 16) & 0xFFFFFF;
+  }
+  if (server.hasArg("lang")) {
+    uint8_t nl = constrain(server.arg("lang").toInt(), 0, LANG_N - 1);
+    if (nl != cfg.lang) {
+      cfg.lang = nl;
+      geoClear = true;  // i nomi delle citta' arrivano nella nuova lingua
+      wxRefresh = true;
+    }
+  }
+  setDirty = true;
+  xSemaphoreGive(mtx);
+  needDraw = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// ----- Citta' -----
+void handleCityAdd() {
+  traffic();
+  String city = server.arg("city");
+  city.trim();
+  String cc = server.arg("country");
+  cc.trim();
+  cc.toUpperCase();
+  if (cc.length() != 2) cc = "";
+  if (city.length() == 0 || city.length() > 40) {
+    server.send(400, "text/plain", "s_badcity");
+    return;
+  }
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (nCity >= MAXC) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_maxcity");
+    return;
+  }
+  cities[nCity].name = city;
+  cities[nCity].cc = cc;
+  cities[nCity].fc = server.arg("fc") != "0";
+  wxs[nCity] = Weather();
+  nCity++;
+  citDirty = true;
+  xSemaphoreGive(mtx);
+  wxRefresh = true;
+  needDraw = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleCityDel() {
+  traffic();
+  int i = server.arg("i").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nCity) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nocity");
+    return;
+  }
+  for (int k = i; k < nCity - 1; k++) {
+    cities[k] = cities[k + 1];
+    wxs[k] = wxs[k + 1];
+  }
+  nCity--;
+  cities[nCity] = CityCfg();
+  wxs[nCity] = Weather();
+  citDirty = true;
+  xSemaphoreGive(mtx);
+  wxRefresh = true;
+  needDraw = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleCityMain() {
+  traffic();
+  int i = server.arg("i").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i <= 0 || i >= nCity) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nocity");
+    return;
+  }
+  std::swap(cities[0], cities[i]);
+  std::swap(wxs[0], wxs[i]);
+  citDirty = true;
+  xSemaphoreGive(mtx);
+  wxRefresh = true;
+  needDraw = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// ----- Messaggi -----
+void handleMsgAdd() {
+  traffic();
+  String text = server.arg("text");
+  text.trim();
+  if (text.length() == 0 || text.length() > 160) {
+    server.send(400, "text/plain", "s_msglen");
+    return;
+  }
+  String col = server.arg("color");
+  uint32_t rgb = 0xFFD23C;
+  if (col.length() == 7 && col[0] == '#') rgb = (uint32_t)strtoul(col.c_str() + 1, nullptr, 16);
+  int size = server.arg("size").toInt() == 1 ? 1 : 2;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (nMsg >= MAXM) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_maxmsg");
+    return;
+  }
+  msgs[nMsg].text = text;
+  msgs[nMsg].rgb = rgb;
+  msgs[nMsg].size = (uint8_t)size;
+  foldMsg(msgs[nMsg]);
+  if (msgs[nMsg].disp.length() == 0) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_noprint");
+    return;
+  }
+  nMsg++;
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+
+// ----- Immagini ed emoji: la pagina web le riduce a 32 pixel di altezza e le manda in RGB565 (base64) -----
+static int b64v(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+' || c == '-') return 62;
+  if (c == '/' || c == '_') return 63;
+  return -1;
+}
+
+// Caricamento immagine: un POST per fotogramma (f = 0..n-1); all'ultimo si salva
+static uint16_t *pbuf = nullptr;
+static int pw = 0, pn = 0, pgot = 0;
+
+static void pendFree() {
+  if (pbuf) free(pbuf);
+  pbuf = nullptr;
+  pw = pn = pgot = 0;
+}
+
+void handleMsgImg() {
+  traffic();
+  int w = server.arg("w").toInt();
+  int n = constrain(server.arg("n").toInt(), 1, 64);
+  int f = server.arg("f").toInt();
+  String d = server.arg("d");
+  if (w < 1 || w > 160 || (long)w * n > 3200 || f < 0 || f >= n || (int)d.length() < w * 64 * 4 / 3) {
+    pendFree();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  int rep = server.hasArg("rep") ? server.arg("rep").toInt() : -1;
+  if (nMsg >= MAXM && rep < 0) {
+    pendFree();
+    server.send(400, "text/plain", "s_maxmsg");
+    return;
+  }
+  if (f == 0) {
+    pendFree();
+    pbuf = (uint16_t *)allocBig((size_t)w * 64 * n);
+    if (!pbuf) {
+      server.send(400, "text/plain", "s_badimg");
+      return;
+    }
+    pw = w;
+    pn = n;
+    pgot = 0;
+  }
+  if (!pbuf || f != pgot || w != pw || n != pn) {
+    pendFree();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  uint8_t *o = (uint8_t *)pbuf + (size_t)f * w * 64;
+  int cnt = 0, acc = 0, nb = 0;
+  for (unsigned i = 0; i < d.length() && cnt < w * 64; i++) {
+    int v = b64v(d[i]);
+    if (v < 0) continue;
+    acc = ((acc << 6) | v) & 0xFFFF;
+    nb += 6;
+    if (nb >= 8) { nb -= 8; o[cnt++] = (acc >> nb) & 255; }
+  }
+  if (cnt != w * 64) {
+    pendFree();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  pgot++;
+  if (pgot < pn) {
+    server.send(200, "application/json", "{\"ok\":true}");
+    return;
+  }
+  // ultimo fotogramma: salva su flash e inserisci
+  uint16_t *buf = pbuf;
+  pbuf = nullptr;
+  size_t tot = (size_t)w * 64 * n;
+  pendFree();
+  uint32_t id = prefs.getUInt("iid", 0) + 1;
+  char fn[24];
+  snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)id);
+  File fl = FFat.open(fn, "w");
+  bool wrote = fl && fl.write((uint8_t *)buf, tot) == tot;
+  if (fl) fl.close();
+  if (!wrote) {
+    FFat.remove(fn);
+    free(buf);
+    server.send(500, "text/plain", "s_badimg");
+    return;
+  }
+  prefs.putUInt("iid", id);
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  bool replace = rep >= 0 && rep < nMsg;
+  if (!replace && nMsg >= MAXM) {
+    xSemaphoreGive(mtx);
+    FFat.remove(fn);
+    free(buf);
+    server.send(400, "text/plain", "s_maxmsg");
+    return;
+  }
+  int k = replace ? rep : nMsg;
+  if (replace && msgs[k].iw) {
+    char ofn[24];
+    snprintf(ofn, sizeof(ofn), "/m%u.bin", (unsigned)msgs[k].id);
+    FFat.remove(ofn);
+    free(msgs[k].img);
+    msgs[k].img = nullptr;
+  }
+  String txt = server.arg("txt");
+  txt.trim();
+  String col = server.arg("col");
+  msgs[k].text = txt.length() ? txt : String("[img]");
+  msgs[k].disp = "[img]";
+  if (col.length() == 7 && col[0] == '#') msgs[k].rgb = (uint32_t)strtoul(col.c_str() + 1, nullptr, 16);
+  msgs[k].size = server.arg("sz").toInt() == 1 ? 1 : 2;
+  msgs[k].iw = w;
+  msgs[k].nf = n;
+  msgs[k].fd = constrain(server.arg("fd").toInt() ? server.arg("fd").toInt() : 100, 30, 5000);
+  msgs[k].fix = server.arg("fix").toInt() ? 1 : 0;
+  msgs[k].sec = constrain(server.arg("sec").toInt() ? server.arg("sec").toInt() : 6, 1, 120);
+  msgs[k].id = id;
+  msgs[k].img = buf;
+  if (!replace) nMsg++;
+  xSemaphoreGive(mtx);
+  msgDirty = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// Modifica dei tempi di un'immagine gia' caricata
+void handleMsgRaw() {  // un fotogramma dell'immagine (RGB565, little endian) per l'anteprima nella pagina
+  int i = server.arg("i").toInt(), f = server.arg("f").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg || !msgs[i].iw || !msgs[i].img || f < 0 || f >= msgs[i].nf) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  size_t n = (size_t)msgs[i].iw * 32 * 2;
+  uint8_t *b = (uint8_t *)allocBig(n);
+  if (b) memcpy(b, msgs[i].img + (size_t)f * msgs[i].iw * 32, n);
+  xSemaphoreGive(mtx);
+  if (!b) { server.send(503, "text/plain", "mem"); return; }
+  server.sendRaw(200, "application/octet-stream", (const char *)b, n);
+  free(b);
+}
+void handleMsgImgSet() {
+  traffic();
+  int i = server.arg("i").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg || !msgs[i].iw) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  msgs[i].fd = constrain(server.arg("fd").toInt(), 30, 5000);
+  msgs[i].fix = server.arg("fix").toInt() ? 1 : 0;
+  msgs[i].sec = constrain(server.arg("sec").toInt(), 1, 120);
+  xSemaphoreGive(mtx);
+  msgDirty = true;
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// Modifica di un messaggio esistente (testo, colore, dimensione); un'immagine diventa testo
+void handleMsgEdit() {
+  traffic();
+  int i = server.arg("i").toInt();
+  String text = server.arg("text");
+  text.trim();
+  if (text.length() == 0 || text.length() > 160) {
+    server.send(400, "text/plain", "s_msglen");
+    return;
+  }
+  String col = server.arg("color");
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  MsgCfg n = msgs[i];
+  n.text = text;
+  if (col.length() == 7 && col[0] == '#') n.rgb = (uint32_t)strtoul(col.c_str() + 1, nullptr, 16);
+  n.size = server.arg("size").toInt() == 1 ? 1 : 2;
+  foldMsg(n);
+  if (n.disp.length() == 0) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_noprint");
+    return;
+  }
+  if (n.iw) {
+    char fn[24];
+    snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)n.id);
+    FFat.remove(fn);
+    free(n.img);
+    n.img = nullptr; n.iw = 0; n.id = 0; n.nf = 1;
+  }
+  msgs[i] = n;
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// Fotogrammi recenti per la pagina /live: "seq n ms" + n righe base64 (RGB565 little endian)
+static const char B64T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// Compressione a serie: byte < 128 = (n+1) pixel letterali; byte >= 128 = (n-126) pixel uguali
+static int liveRle(const uint16_t *p, uint8_t *o, int N) {
+  int n = 0, i = 0;
+  while (i < N) {
+    int r = 1;
+    while (i + r < N && p[i + r] == p[i] && r < 129) r++;
+    if (r >= 2) {
+      o[n++] = 128 + (r - 2);
+      o[n++] = p[i] & 255;
+      o[n++] = p[i] >> 8;
+      i += r;
+    } else {
+      int st = i, c = 0;
+      while (i < N && c < 128 && !(i + 1 < N && p[i + 1] == p[i])) { i++; c++; }
+      o[n++] = c - 1;
+      for (int k = 0; k < c; k++) { o[n++] = p[st + k] & 255; o[n++] = p[st + k] >> 8; }
+    }
+  }
+  return n;
+}
+static int liveB64(const uint8_t *b, int L, char *out) {
+  int o = 0, i = 0;
+  for (; i + 3 <= L; i += 3) {
+    uint32_t v = (b[i] << 16) | (b[i + 1] << 8) | b[i + 2];
+    out[o++] = B64T[(v >> 18) & 63]; out[o++] = B64T[(v >> 12) & 63]; out[o++] = B64T[(v >> 6) & 63]; out[o++] = B64T[v & 63];
+  }
+  if (L - i == 2) {
+    uint32_t v = (b[i] << 16) | (b[i + 1] << 8);
+    out[o++] = B64T[(v >> 18) & 63]; out[o++] = B64T[(v >> 12) & 63]; out[o++] = B64T[(v >> 6) & 63]; out[o++] = '=';
+  } else if (L - i == 1) {
+    uint32_t v = b[i] << 16;
+    out[o++] = B64T[(v >> 18) & 63]; out[o++] = B64T[(v >> 12) & 63]; out[o++] = '='; out[o++] = '=';
+  }
+  return o;
+}
+void handleFrames() {
+  traffic();
+  liveUntil = millis() + 4000;
+  static uint16_t *tmp = nullptr;
+  static uint8_t *enc = nullptr;
+  static char *out = nullptr;
+  if (!tmp && liveRing) {
+    tmp = (uint16_t *)allocBig((size_t)LF * MAXPIX * 2);
+    enc = (uint8_t *)allocBig(MAXPIX * 2 + 128);
+    out = (char *)allocBig((size_t)LF * 11200 + 64);
+  }
+  if (!tmp || !enc || !out) {
+    server.send(503, "text/plain", "memoria");
+    return;
+  }
+  uint32_t since = strtoul(server.arg("s").c_str(), nullptr, 10);
+  int n = 0, W, H;
+  uint32_t seq;
+  portENTER_CRITICAL(&liveMux);
+  seq = liveSeq;
+  W = liveW;
+  H = liveH;
+  uint32_t oldest = seq >= LF ? seq - LF + 1 : 1;
+  uint32_t from = since + 1;
+  if (since > seq || from < oldest) from = oldest;
+  for (uint32_t k = from; k <= seq && n < LF; k++) memcpy(tmp + (size_t)(n++) * MAXPIX, liveRing + (size_t)(k % LF) * MAXPIX, (size_t)W * H * 2);
+  portEXIT_CRITICAL(&liveMux);
+  const int N = W * H;
+  int o = snprintf(out, 64, "%u %d 66 %d %d\n", (unsigned)seq, n, W, H);
+  for (int f = 0; f < n; f++) {
+    uint16_t *cu = tmp + (size_t)f * MAXPIX;
+    if (f > 0 && memcmp(cu, tmp + (size_t)(f - 1) * MAXPIX, (size_t)N * 2) == 0) {
+      out[o++] = '=';  // uguale al precedente
+    } else {
+      o += liveB64(enc, liveRle(cu, enc, N), out + o);
+    }
+    out[o++] = '\n';
+  }
+  server.sendRaw(200, "text/plain", out, o);
+}
+
+void handleMsgDel() {
+  traffic();
+  int i = server.arg("i").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  if (msgs[i].iw) {
+    char fn[24];
+    snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)msgs[i].id);
+    FFat.remove(fn);
+    free(msgs[i].img);
+    msgs[i].img = nullptr;
+  }
+  for (int k = i; k < nMsg - 1; k++) msgs[k] = msgs[k + 1];
+  nMsg--;
+  msgs[nMsg] = MsgCfg();
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// ===================== Cambio WiFi dal web =====================
+// La scansione parte in background: la pagina richiama finche' "scanning" e' true
+void handleWifiScan() {
+  traffic();
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_FAILED) {
+    WiFi.scanNetworks(true);
+    server.send(200, "application/json", "{\"scanning\":true}");
+    return;
+  }
+  if (n == WIFI_SCAN_RUNNING) {
+    server.send(200, "application/json", "{\"scanning\":true}");
+    return;
+  }
+  JsonDocument d;
+  d["scanning"] = false;
+  JsonArray a = d["nets"].to<JsonArray>();
+  std::vector<String> seen;
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    if (s.length() == 0) continue;
+    bool dup = false;
+    for (size_t k = 0; k < seen.size(); k++)
+      if (seen[k] == s) dup = true;
+    if (dup) continue;
+    seen.push_back(s);
+    JsonObject o = a.add<JsonObject>();
+    o["ssid"] = s;
+    o["rssi"] = WiFi.RSSI(i);
+    o["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+  WiFi.scanDelete();
+  String out;
+  serializeJson(d, out);
+  server.send(200, "application/json", out);
+}
+
+void handleWifiConnect() {
+  traffic();
+  String ssid = server.arg("ssid"), pass = server.arg("pass");
+  if (ssid.length() == 0 || ssid.length() > 32) {
+    server.send(400, "text/plain", "s_ssid");
+    return;
+  }
+  if (pass.length() > 63 || (pass.length() > 0 && pass.length() < 8)) {
+    server.send(400, "text/plain", "s_wpass");
+    return;
+  }
+  if (wifiState == 1) {
+    server.send(409, "text/plain", "s_busy");
+    return;
+  }
+  wifiJob.ssid = ssid;
+  wifiJob.pass = pass;
+  wifiJob.pending = true;
+  wifiState = 1;
+  wifiMsg = "";
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleWifiState() {
+  traffic();
+  JsonDocument d;
+  d["state"] = (int)wifiState;
+  d["msg"] = wifiMsg;
+  d["ssid"] = WiFi.SSID();
+  d["ip"] = WiFi.localIP().toString();
+  String out;
+  serializeJson(d, out);
+  server.send(200, "application/json", out);
+}
+
+// Eseguita dal loop dopo aver risposto alla pagina. Se la nuova rete non risponde
+// entro 15 secondi, rimette quella precedente.
+void processWifiJob() {
+  if (!wifiJob.pending) return;
+  wifiJob.pending = false;
+  String oldSsid = WiFi.SSID(), oldPass = WiFi.psk();
+  WiFi.begin(wifiJob.ssid.c_str(), wifiJob.pass.c_str());
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) delay(200);
+  if (WiFi.status() == WL_CONNECTED) {
+    WiFi.setAutoReconnect(true);
+    WiFi.setSleep(true);
+    MDNS.end();
+    if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
+    wifiMsg = "Collegato a " + wifiJob.ssid;
+    wifiState = 2;
+    wxRefresh = true;
+    showScroll("http://" + WiFi.localIP().toString(), 0x00DCFF);
+  } else {
+    WiFi.disconnect();
+    if (oldSsid.length() > 0) {
+      WiFi.begin(oldSsid.c_str(), oldPass.c_str());
+      uint32_t t1 = millis();
+      while (WiFi.status() != WL_CONNECTED && millis() - t1 < 10000) delay(200);
+    }
+    wifiMsg = "w_fail|" + wifiJob.ssid;
+    wifiState = 3;
+  }
+  wifiJob.pass = "";
+  lastClockMs = millis();
+  needDraw = true;
+}
+
+void handleBleList() {
+  traffic();
+  JsonDocument d;
+  d["scanning"] = (bool)(bleScanReq || userScan);
+  d["panel"] = panelLabel();
+  d["cols"] = layCols;
+  d["rows"] = layRows;
+  JsonArray sl = d["slots"].to<JsonArray>();
+  for (int i = 0; i < nPan; i++) {
+    JsonObject o = sl.add<JsonObject>();
+    o["saved"] = P[i].saved;
+    o["ok"] = panOk(i);
+    o["name"] = P[i].name;
+  }
+  JsonArray a = d["devs"].to<JsonArray>();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  d["saved"] = P[0].saved;
+  for (int i = 0; i < bleCount; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["addr"] = bleList[i].addr;
+    o["name"] = bleList[i].name;
+    o["rssi"] = bleList[i].rssi;
+  }
+  xSemaphoreGive(mtx);
+  String out;
+  serializeJson(d, out);
+  server.send(200, "application/json", out);
+}
+
+volatile bool bleChanged = false;
+volatile uint8_t bleChgMask = 0;
+volatile bool layoutDirty = false;
+
+// Applica la disposizione dei pannelli (colonne x righe): buffer, compiti d'invio, schermo grande
+void applyLayout() {
+  int n = layCols * layRows;
+  for (int i = n; i < MAXP; i++) {
+    if (P[i].client && P[i].client->isConnected()) P[i].client->disconnect();
+    P[i].wr = nullptr;
+    delete P[i].found;
+    P[i].found = nullptr;
+  }
+  for (int i = 0; i < n; i++) {
+    if (!P[i].fb) P[i].fb = (uint8_t *)allocBig(4200);
+    if (n > 1 && !P[i].tile) P[i].tile = (uint32_t *)allocBig(32 * 32 * 4);
+    if (n > 1 && !P[i].task) xTaskCreatePinnedToCore(panelTask, "pannello", 4096, &P[i], 2, &P[i].task, 0);
+    P[i].lastWr = nullptr;
+  }
+  vw = layCols * PW;
+  vh = layRows * PH;
+  big.w = bigA.w = bigB.w = vw;
+  big.h = bigA.h = bigB.h = vh;
+  big.clear();
+  nPan = n;
+  tr.on = false;
+  replayFlag = true;
+  needDraw = true;
+  Serial.printf("Disposizione: %d x %d pannelli (%d x %d pixel)\n", layCols, layRows, vw, vh);
+}
+
+void setupWeb() {
+  server.on("/api/ble/list", HTTP_GET, handleBleList);
+  server.on("/api/ble/scan", HTTP_POST, []() {
+    traffic();
+    bleScanReq = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/ble/select", HTTP_POST, []() {
+    traffic();
+    String a = server.arg("addr");  // vuoto = torna alla scelta automatica
+    if (a.length() != 0 && a.length() != 17) {
+      server.send(400, "text/plain", "error");
+      return;
+    }
+    int slot = constrain(server.arg("slot").toInt(), 0, MAXP - 1);
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    P[slot].saved = a;
+    xSemaphoreGive(mtx);
+    prefs.putString(slot ? (String("ble") + slot).c_str() : "ble", a);
+    bleChgMask = bleChgMask | (1 << slot);
+    bleChanged = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/ble/identify", HTTP_POST, []() {
+    traffic();
+    int slot = constrain(server.arg("slot").toInt(), 0, MAXP - 1);
+    identUntil[slot] = millis() + 4000;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/layout", HTTP_POST, []() {
+    traffic();
+    int c = server.arg("cols").toInt(), r = server.arg("rows").toInt();
+    if (c < 1 || c > 4 || r < 1 || r > 2 || r > c || c * r > MAXP) {
+      server.send(400, "text/plain", "error");
+      return;
+    }
+    layCols = c;
+    layRows = r;
+    prefs.putUChar("cols", c);
+    prefs.putUChar("rows", r);
+    layoutDirty = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/", HTTP_GET, []() { traffic(); server.sendGz(INDEX_GZ, INDEX_GZ_LEN); });
+  server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
+  server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
+  server.on("/api/wifi/state", HTTP_GET, handleWifiState);
+  server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/config", HTTP_POST, handleConfig);
+  server.on("/api/city/add", HTTP_POST, handleCityAdd);
+  server.on("/api/city/del", HTTP_POST, handleCityDel);
+  server.on("/api/city/main", HTTP_POST, handleCityMain);
+  server.on("/api/reboot", HTTP_POST, []() {
+    server.send(200, "application/json", "{\"ok\":true}");
+    delay(400);  // il tempo di far arrivare la risposta al browser
+    ESP.restart();
+  });
+  server.on("/api/msg/add", HTTP_POST, handleMsgAdd);
+  server.on("/api/msg/del", HTTP_POST, handleMsgDel);
+  server.on("/api/msg/img", HTTP_POST, handleMsgImg);
+  server.on("/api/msg/edit", HTTP_POST, handleMsgEdit);
+  server.on("/api/frames", HTTP_GET, handleFrames);
+  server.on("/live", HTTP_GET, []() { traffic(); server.sendGz(LIVE_GZ, LIVE_GZ_LEN); });
+  server.on("/api/msg/imgset", HTTP_POST, handleMsgImgSet);
+  server.on("/api/msg/raw", HTTP_GET, handleMsgRaw);
+  server.on("/api/refresh", HTTP_POST, []() {
+    wxRefresh = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/replay", HTTP_POST, []() {
+    replayFlag = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/wifi-reset", HTTP_POST, []() {
+    server.send(200, "application/json", "{\"ok\":true}");
+    delay(300);
+    WiFiManager wm;
+    wm.resetSettings();
+    ESP.restart();
+  });
+  server.onNotFound([]() { server.send(404, "text/plain", "Non trovato"); });
+  server.begin();
+}
+
+
+// Hotspot di sicurezza (rete OrologioBK, 192.168.4.1)
+
+// ----- Controllo di salute: ping al router + prova del server web, con riavvio automatico -----
+static bool pingGateway() {
+  // Il router risponde in pochi ms (anche con un rifiuto): se il tentativo si trascina, il collegamento e' morto
+  WiFiClient c;
+  uint32_t t0 = millis();
+  c.connect(WiFi.gatewayIP(), 80, 1200);
+  uint32_t dt = millis() - t0;
+  c.stop();
+  return dt < 900;
+}
+
+static bool selfWebOk() {
+  WiFiClient c;
+  bool ok = c.connect(WiFi.localIP(), 80, 1500);
+  c.stop();
+  return ok;
+}
+
+static void healthCheck() {
+  static uint32_t last = 0, lastLog = 0;
+  static int badPing = 0, badWeb = 0;
+  uint32_t now = millis();
+  if (now - last < 20000) return;
+  last = now;
+  if (WiFi.status() != WL_CONNECTED) return;
+  bool pg = pingGateway();
+  bool sw = selfWebOk();
+  badPing = pg ? 0 : badPing + 1;
+  badWeb = sw ? 0 : badWeb + 1;
+  if (now - lastLog > 60000 || !pg || !sw) {
+    lastLog = now;
+    Serial.printf("Salute: router=%s web=%s RSSI=%d RAM=%uKB max=%uKB min=%uKB\n", pg ? "ok" : "NO", sw ? "ok" : "NO",
+                  WiFi.RSSI(), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024),
+                  (unsigned)(ESP.getMinFreeHeap() / 1024));
+  }
+  if (badWeb >= 2) { Serial.println("Server web non risponde: riavvio"); delay(100); ESP.restart(); }
+  if (badPing == 3) { Serial.println("Router non risponde: riconnetto il Wi-Fi"); WiFi.disconnect(); delay(200); WiFi.reconnect(); }
+  if (badPing >= 6) { Serial.println("Router irraggiungibile: riavvio"); delay(100); ESP.restart(); }
+}
+
+static void healthTask(void *) {
+  for (;;) {
+    if (millis() - loopBeat > 30000) {
+      Serial.println("Programma principale fermo da 30 s (Bluetooth?): riavvio");
+      delay(100);
+      ESP.restart();
+    }
+    healthCheck();
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+void applyAp() {
+  if (cfg.apOn) {
+    if (WiFi.getMode() != WIFI_AP_STA) WiFi.mode(WIFI_AP_STA);
+    WiFi.softAP(AP_NAME, AP_PASS, WiFi.status() == WL_CONNECTED ? WiFi.channel() : 1);
+  } else {
+    WiFi.softAPdisconnect(true);
+    if (WiFi.getMode() != WIFI_STA) WiFi.mode(WIFI_STA);
+  }
+}
+
+void maintainWifi(uint32_t now) {
+  static uint32_t last = 0, downSince = 0;
+  if (WiFi.status() == WL_CONNECTED) {
+    if (downSince && !cfg.apOn) apDirty = true;
+    downSince = 0;
+    return;
+  }
+  if (!downSince) downSince = now ? now : 1;
+  if (now - downSince > 60000 && WiFi.getMode() != WIFI_AP_STA) {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.softAP(AP_NAME, AP_PASS, 1);
+  }
+  if (now - last < 30000) return;
+  last = now;
+  WiFi.reconnect();
+}
+
+// BOOT tenuto 3 secondi: cancella la rete. LED blu: sfarfalla col traffico di rete.
+void resetTask(void *) {
+  int held = 0;
+  uint32_t tick = 0;
+  for (;;) {
+    bool online = WiFi.status() == WL_CONNECTED;
+    tick++;
+    bool busy = millis() - netActivity < 400;
+#ifndef CONFIG_IDF_TARGET_ESP32S3
+    digitalWrite(2, online && (busy ? tick % 2 : tick % 20 == 0));
+#endif
+    if (tick % 50 == 0) {
+      if (online) Serial.println("Wi-Fi: " + WiFi.SSID() + "  IP: " + WiFi.localIP().toString() + "  Pannello: " +
+                                 (panelOk() ? "collegato" : "non collegato") + "  RAM libera: " + String(ESP.getFreeHeap() / 1024) + " KB  blocco max: " + String(ESP.getMaxAllocHeap() / 1024) + " KB  minimo: " + String(ESP.getMinFreeHeap() / 1024) + " KB");
+      else Serial.println("Wi-Fi non collegato. Rete " AP_NAME ", pagina 192.168.4.1");
+    }
+    held = digitalRead(0) == LOW ? held + 1 : 0;
+    if (held >= 30) {
+      Preferences old;
+      old.begin("bk");
+      old.remove("ssid");
+      old.remove("pass");
+      old.end();
+      WiFiManager wm;
+      wm.resetSettings();
+      Serial.println("Wi-Fi cancellato, riavvio");
+      while (digitalRead(0) == LOW) delay(50);
+      ESP.restart();
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+// Passa al nuovo firmware la rete Wi-Fi e la citta' salvate dalla versione precedente
+void migrateOld() {
+  Preferences old;
+  old.begin("bk");
+  String s = old.getString("ssid", ""), p = old.getString("pass", ""), c = old.getString("city", "");
+  old.remove("ssid");
+  old.remove("pass");
+  old.end();
+  if (nCity == 0) {
+    cities[0].name = c.length() ? c : String("Modena");
+    nCity = 1;
+    saveCities();
+  }
+  if (s.length()) {
+    WiFi.begin(s.c_str(), p.c_str());
+    for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) delay(250);
+  }
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(0, INPUT_PULLUP);
+#ifndef CONFIG_IDF_TARGET_ESP32S3
+  pinMode(2, OUTPUT);
+#endif
+  mtx = xSemaphoreCreateMutex();
+  setenv("TZ", DEFAULT_TZ, 1);
+  tzset();
+  loadSettings();
+  for (int i = 0; i < MAXP; i++) P[i].saved = prefs.getString(i ? (String("ble") + i).c_str() : "ble", "");
+  big.px = (uint32_t *)allocBig(MAXPIX * 4);
+  bigA.px = (uint32_t *)allocBig(MAXPIX * 4);
+  bigB.px = (uint32_t *)allocBig(MAXPIX * 4);
+  liveRing = (uint16_t *)allocBig((size_t)LF * MAXPIX * 2);
+  applyLayout();
+  curBright = cfg.brightness;
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(HOSTNAME);
+  migrateOld();
+  xTaskCreate(resetTask, "reset", 2560, nullptr, 1, nullptr);
+
+  WiFiManager wm;  // portale con ricerca delle reti e scelta della lingua
+  static char langHtml[700];
+  {
+    static const char *NAMES[LANG_N] = {"Italiano", "English", "Espa&ntilde;ol", "Fran&ccedil;ais", "Deutsch"};
+    String h = "<br/><label for='lsel'>Lingua / Language</label>"
+               "<select id='lsel' onchange=\"document.getElementById('lang').value=this.value\">";
+    for (int i = 0; i < LANG_N; i++)
+      h += "<option value='" + String(LANG_CODE[i]) + "'" + (i == cfg.lang ? " selected" : "") + ">" + NAMES[i] + "</option>";
+    h += "</select>";
+    strlcpy(langHtml, h.c_str(), sizeof(langHtml));
+  }
+  WiFiManagerParameter langSelect(langHtml);
+  WiFiManagerParameter langField("lang", "", LANG_CODE[cfg.lang], 2, "type='hidden'", WFM_NO_LABEL);
+  wm.addParameter(&langSelect);
+  wm.addParameter(&langField);
+  wm.setConnectTimeout(20);
+  wm.setConfigPortalTimeout(300);  // dopo 5 minuti riprova la rete salvata
+  if (WiFi.status() != WL_CONNECTED && !wm.autoConnect(AP_NAME)) ESP.restart();
+  WiFi.setAutoReconnect(true);
+  for (int i = 0; i < LANG_N; i++)
+    if (String(langField.getValue()) == LANG_CODE[i] && (i != cfg.lang || !langKnown)) {
+      cfg.lang = i;
+      prefs.putUChar("lang", cfg.lang);
+      langKnown = true;
+    }
+
+  WiFi.setSleep(true);  // obbligatorio con Wi-Fi + Bluetooth
+  if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  setupWeb();
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  applyAp();
+
+  // Solo Bluetooth LE: la memoria del Bluetooth classico torna disponibile
+#ifndef CONFIG_IDF_TARGET_ESP32S3
+  esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  esp_bt_controller_config_t bt = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+  bt.mode = ESP_BT_MODE_BLE;
+  if (esp_bt_controller_init(&bt) != ESP_OK || esp_bt_controller_enable(ESP_BT_MODE_BLE) != ESP_OK)
+    Serial.println("Avvio Bluetooth LE fallito");
+#endif
+  BLEDevice::init("OrologioBK");
+  BLEDevice::getScan()->setAdvertisedDeviceCallbacks(new ScanCb(), true);
+  BLEDevice::getScan()->setActiveScan(true);
+  BLEDevice::getScan()->setInterval(160);
+  BLEDevice::getScan()->setWindow(48);
+  loopBeat = millis();
+  xTaskCreatePinnedToCore(healthTask, "salute", 4096, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(weatherTask, "weather", 5120, nullptr, 1, nullptr, 0);
+  lastClockMs = millis();
+  Serial.println("Pagina web: http://" + WiFi.localIP().toString() + "  http://" HOSTNAME ".local");
+}
+
+// ===================== Pagine e scorrimento =====================
+int buildPages(Page *pg) {
+  int n = 0;
+  bool ok[MAXC];
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  int nc = nCity, nm = nMsg;
+  for (int i = 0; i < nc; i++) ok[i] = wxs[i].valid && wxs[i].haveOffset;
+  xSemaphoreGive(mtx);
+  pg[n++] = Page{PG_TIME, 0};
+  bool strip = nPan > 1 && layCols != layRows;  // in fila: l'ora e il meteo stanno nella stessa pagina
+  if (!strip && nc > 0 && ok[0]) pg[n++] = Page{PG_WX, 0};
+  for (int i = 1; i < nc && !strip; i++)
+    if (ok[i]) pg[n++] = Page{PG_CITY, i};
+  for (int i = 0; i < nm; i++) pg[n++] = Page{PG_MSG, i};
+  return n;
+}
+
+int findPage(const Page *pg, int n, const Page &p) {
+  for (int k = 0; k < n; k++)
+    if (pg[k].t == p.t && pg[k].i == p.i) return k;
+  return -1;
+}
+
+bool pageDone(const Page &p, uint32_t now) {
+  uint32_t el = now - pageSince;
+  switch (p.t) {
+    case PG_TIME: return !engine.animating(tickNow) && el >= cfg.timeSecs * 1000UL;
+    case PG_WX: return el >= cfg.wxSecs * 1000UL;
+    case PG_CITY: return el >= cfg.citySecs * 1000UL;
+    case PG_MSG: return el >= msgDurationMs(p.i);
+  }
+  return false;
+}
+
+void snapDigits(const struct tm &tmv) {
+  int d[4];
+  computeDigits(tmv, d);
+  engine.reset();
+  engine.seed(esp_random());
+  for (int i = 0; i < 4; i++) {
+    engine.setDigit(i, d[i], tickNow, 0);
+    engine.slot[i].old.clear();
+    engine.slot[i].anim = false;
+  }
+}
+
+void loop() {
+  loopBeat = millis();
+  {  // tiene sveglio il collegamento Wi-Fi (il router non perde piu' l'ESP32 in risparmio energetico)
+    static uint32_t lastKa = 0;
+    static WiFiUDP ka;
+    if (WiFi.status() == WL_CONNECTED && millis() - lastKa > 2000) {
+      lastKa = millis();
+      if (ka.beginPacket(WiFi.gatewayIP(), 9)) { ka.write((const uint8_t *)"k", 1); ka.endPacket(); }
+    }
+  }
+  {
+    static uint32_t lastChk = 0;
+    if (millis() - lastChk > 5000) {
+      lastChk = millis();
+      if (!server.running()) { Serial.println("Server web fermo: lo riavvio"); server.begin(); }
+    }
+  }
+  if (setDirty) { setDirty = false; saveSettings(); }
+  if (citDirty) { citDirty = false; saveCities(); }
+  if (msgDirty) { msgDirty = false; xSemaphoreTake(mtx, portMAX_DELAY); saveMsgs(); xSemaphoreGive(mtx); }
+  if (apDirty) { apDirty = false; applyAp(); }
+  processWifiJob();
+  uint32_t now = millis();
+  maintainWifi(now);
+
+  static bool wasLinked = false, greeted = false;
+  if (layoutDirty) { layoutDirty = false; applyLayout(); }
+  if (bleChanged && !scanning) {  // nuovo pannello scelto: lascia quello attuale e ricollega
+    bleChanged = false;
+    for (int i = 0; i < MAXP; i++)
+      if (bleChgMask & (1 << i)) {
+        if (P[i].client && P[i].client->isConnected()) P[i].client->disconnect();
+        P[i].wr = nullptr;
+        delete P[i].found;
+        P[i].found = nullptr;
+        P[i].nextTry = now;
+      }
+    bleChgMask = 0;
+  }
+  if (bleScanReq && !scanning) {
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    bleCount = 0;
+    xSemaphoreGive(mtx);
+    for (int i = 0; i < MAXP; i++) { delete P[i].found; P[i].found = nullptr; }
+    userScan = scanning = true;
+    bleScanReq = false;
+    BLEDevice::getScan()->clearResults();
+    if (!BLEDevice::getScan()->start(6, scanDone, false)) userScan = scanning = false;
+  }
+  for (int i = 0; i < nPan; i++) {  // collega i pannelli che mancano
+    if (panOk(i) || !(i == 0 || P[i].saved.length())) continue;
+    if (!scanning && (P[i].found || (int32_t)(now - P[i].nextTry) >= 0)) {
+      connectPanel(i);
+      P[i].nextTry = millis() + 20000;
+      now = millis();
+    }
+  }
+  if (!panelOk()) {
+    wasLinked = false;
+    delay(5);
+    return;
+  }
+  if (!wasLinked) {  // appena collegato: mostra l'indirizzo (una volta) e rifa' cadere i blocchi
+    wasLinked = true;
+    updateBrightness();
+    if (!greeted) { greeted = true; showScroll("http://" + WiFi.localIP().toString(), 0x00DCFF); }
+    replayFlag = true;
+    lastClockMs = millis();
+  }
+  now = millis();
+  updateBrightness();
+  advanceTicks(now);
+
+  struct tm tmv;
+  if (!getLocal(tmv)) {
+    if (nPan > 1) { big.clear(); textT(big, vw, "ORA...", vw / 2 - 12, vh / 2 - 3, 0xFFFFFF, 1); }
+    else { screen.clear(); text(screen, "ORA...", 5, 13, 0xFFFFFF); }
+    flip();
+    delay(200);
+    return;
+  }
+
+  Page pg[2 + MAXC + MAXM];
+  int np = buildPages(pg);
+  if (replayFlag) {
+    replayFlag = false;
+    tr.on = false;
+    cur = Page{PG_TIME, 0};
+    pageSince = now;
+    forceIntro = true;
+  }
+  if (!tr.on && findPage(pg, np, cur) < 0) {
+    cur = Page{PG_TIME, 0};
+    pageSince = now;
+    snapDigits(tmv);
+  }
+  if (!tr.on && np > 1 && pageDone(cur, now)) {
+    Page nx = pg[(findPage(pg, np, cur) + 1) % np];
+    if (nx.t == PG_TIME) snapDigits(tmv);
+    if (nx.t == PG_TIME && nPan > 1 && layCols != layRows) dashOff += nPan - 1;
+    tr.on = true;
+    tr.from = cur;
+    tr.to = nx;
+    tr.start = now;
+  }
+  if (tr.on) {  // la pagina scorre da destra a sinistra
+    float p = (float)(now - tr.start) / (float)trMs();
+    if (p > 1.0f) p = 1.0f;
+    if (nPan > 1) {
+      paintBigPage(bigA, tr.from, now, now - pageSince, tmv);
+      paintBigPage(bigB, tr.to, now, 0, tmv);
+      int off = (int)lroundf(p * vw);
+      for (int y = 0; y < vh; y++)
+        for (int x = 0; x < vw; x++) big.px[y * vw + x] = x + off < vw ? bigA.px[y * vw + x + off] : bigB.px[y * vw + x + off - vw];
+    } else {
+      paintPage(cvA, tr.from, now, now - pageSince, tmv);
+      paintPage(cvB, tr.to, now, 0, tmv);
+      int off = (int)lroundf(p * PW);
+      for (int y = 0; y < PH; y++)
+        for (int x = 0; x < PW; x++) screen.px[y][x] = x + off < PW ? cvA.px[y][x + off] : cvB.px[y][x + off - PW];
+    }
+    flip();
+    if (p >= 1.0f) {
+      cur = tr.to;
+      pageSince = millis();
+      tr.on = false;
+    }
+    delay(1);
+    return;
+  }
+  if (cur.t == PG_TIME) {
+    int d[4];
+    computeDigits(tmv, d);
+    if (forceIntro) {
+      forceIntro = false;
+      engine.reset();
+      engine.seed(esp_random());
+      for (int i = 0; i < 4; i++) engine.setDigit(i, d[i], tickNow, i * 4);
+    } else {
+      for (int i = 0; i < 4; i++) engine.setDigit(i, d[i], tickNow, 0);
+    }
+  }
+  if (nPan > 1) paintBigPage(big, cur, now, now - pageSince, tmv);
+  else paintPage(screen, cur, now, now - pageSince, tmv);
+  flip();  // spedisce solo se qualcosa e' cambiato
+  delay(5);
+}
