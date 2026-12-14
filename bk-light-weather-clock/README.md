@@ -6,7 +6,7 @@ Orologio a blocchi Tetris con meteo animato per il pannello **B.K. Light "LED pi
 
 ## Installazione da browser (senza Arduino IDE)
 
-**[➡ Pagina di installazione](web/)** — da Chrome o Edge su computer, con l'ESP32-S3 collegato via USB. Se aperta come file, usa `web/avvia-installer.command` (Mac) o `web/avvia-installer.bat` (Windows).
+**[➡ Pagina di installazione](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/)** — da Chrome o Edge su computer, con l'ESP32-S3 collegato via USB. Se aperta come file, usa `web/avvia-installer.command` (Mac) o `web/avvia-installer.bat` (Windows).
 
 Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegamento Bluetooth alla volta.
 
