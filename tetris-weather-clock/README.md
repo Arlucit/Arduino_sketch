@@ -2,6 +2,8 @@
 
 Orologio a blocchi Tetris per **ESP32 WROOM** e pannello **HUB75 64×32**, con meteo animato.
 
+**[➡ Pagina di installazione](https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/)** — da Chrome o Edge su computer, con l'ESP32 collegato via USB.
+
 - **Ora grande**: cifre alte 28 pixel e larghe 12, a tratto spesso (griglia 3×7 di blocchi da 4 px), fatte di tetramini veri, ognuno di un colore vivo diverso (rosso, arancio, giallo, verde, ciano, blu, viola) con rilievo marcato. I pezzi cadono uno alla volta, ruotano e si spostano di lato durante la caduta e si impilano a formare la cifra. Quando una cifra cambia, i vecchi pezzi cadono fuori dal pannello.
 - **Scorrimento**: il passaggio tra le pagine scorre da destra a sinistra; la velocità si regola dal web (da circa 1,6 s a 0,2 s).
 - **Meteo piccolo**: nome della città e del paese in alto (scorre se è lungo), icona animata (sole che ruota, luna e stelle, nuvole, pioggia, neve, temporale, nebbia), termometro e goccia colorati con temperatura e umidità in carattere piccolo.
@@ -94,7 +96,7 @@ La pagina `web/index.html` installa il firmware con un clic via USB (ESP Web Too
 
 **B. Online con GitHub Pages**
 1. Nel repository: *Settings → Pages → Build and deployment → Deploy from a branch*, ramo `master`, cartella `/ (root)`.
-2. Dopo un minuto la pagina è su `https://NOME-UTENTE.github.io/NOME-REPO/tetris-weather-clock/web/`.
+2. Dopo un minuto la pagina è su `https://NOME-UTENTE.github.io/NOME-REPO/tetris-weather-clock/web/` (per questo repository: https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/).
 
 Requisiti: **Chrome o Edge da computer** (Firefox, Safari e telefoni non supportano la porta seriale del browser) e connessione a internet (la libreria si scarica da `unpkg.com`). Se la porta non compare, installa il driver CP210x o CH340 e prova un altro cavo; se resta su «Connecting» tieni premuto `BOOT`. L'installazione cancella la memoria della scheda e al primo avvio compare il portale WiFi con la scelta della lingua.
 
