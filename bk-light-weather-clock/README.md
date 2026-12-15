@@ -20,6 +20,9 @@ Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegam
 
 - **Ora a blocchi Tetris**: cifre grandi fatte di pezzi veri che cadono e si impilano, colori casuali.
 - **Meteo animato** (Open-Meteo) per più città: la prima con ora grande + meteo, le altre con ora locale, icona animata, temperatura e umidità (sole, luna e stelle, nuvole, nebbia, pioggia, neve, temporale).
+- **Previsioni dei prossimi 4 giorni** della città principale, in una pagina a quattro angoli con giorno, icona animata, massima e minima. Parte dal giorno dopo quello della pagina meteo; si può spegnere.
+- **Orologio del pannello**: il pannello mostra l'ora con il suo orologio interno e continua a farlo anche se l'ESP32 viene spento; si può usare sempre o solo in una fascia oraria (per esempio di notte).
+- **Aggiornamenti dal browser**: la scheda controlla da sola se c'è una versione nuova e la installa con un tasto, senza cavo; si può anche caricare a mano un file `.bin`, anche di una versione precedente.
 - **Messaggi scorrevoli** con testo, colore e dimensione; **emoji e immagini** (anche GIF animate) con tempo per fotogramma, scorrimento o fisso e secondi regolabili. I messaggi si possono **modificare** e hanno sempre l'**anteprima** nella pagina web.
 - **Sfondo** a colore con **luminosità indipendente**, luminosità del pannello con fascia notturna a orari.
 - **Vista live** `http://bkclock.local/live`: il pannello animato per un monitor, Android o web (tocca per lo schermo intero).
@@ -38,6 +41,12 @@ Ricostruzioni fedeli del disegno del firmware (stesso font, stesse posizioni e c
 |---|---|
 | ![Temporale](docs/pannello-temporale.png) | ![Messaggio](docs/pannello-messaggio.png) |
 
+Previsioni dei 4 giorni (mer, gio, ven, sab; pioggia, poco nuvoloso, sereno, neve), con le icone che si muovono:
+
+| Pagina previsioni | Animata |
+|---|---|
+| ![Previsioni](docs/pannello-previsioni.png) | ![Previsioni animate](docs/previsioni-animate.gif) |
+
 Icone animate (giorno sopra, notte sotto):
 
 ![Icone animate](docs/icone-meteo-animate.gif)
@@ -45,6 +54,49 @@ Icone animate (giorno sopra, notte sotto):
 Pagina web di configurazione:
 
 ![Interfaccia web](docs/interfaccia-web.png)
+
+## Come si usa
+
+Tutto si imposta dalla pagina web `http://bkclock.local` (o dall'IP che scorre sul pannello).
+
+### Previsioni dei 4 giorni
+
+La pagina compare da sola dopo il meteo della città principale e mostra i 4 giorni **successivi a oggi** (sabato e domenica in arancione). Nelle *Impostazioni* il campo **Sec. previsioni 4 giorni** dice quanto resta: metti **0** per non mostrarla. Le temperature seguono l'unità scelta (°C o °F) e i giorni la lingua. Con più pannelli la pagina c'è solo nella disposizione 2×2.
+
+### Orologio del pannello
+
+Nella scheda **Orologio del pannello** scegli il modo e premi **Applica**:
+
+- **Normale**: Tetris e meteo, come prima.
+- **Sempre orologio del pannello**: l'ESP32 manda l'ora esatta e il pannello mostra il suo orologio, anche dopo aver tolto la corrente all'ESP32.
+- **Solo in una fascia oraria**: per esempio dalle 22 alle 7; fuori fascia torna a Tetris e meteo.
+
+Il campo **Stile** è il numero dell'orologio del pannello (il 7 è quello di partenza; gli altri numeri si provano a mano). Se togli la corrente all'ESP32 mentre mostra il Tetris, il pannello resta sull'ultima immagine: per averlo sull'orologio imposta prima "Sempre orologio del pannello".
+
+![Scheda orologio del pannello](docs/scheda-orologio-pannello.png)
+
+### Aggiornare il firmware
+
+La scheda **Aggiornamento firmware** mostra la versione installata e controlla da sola ogni 6 ore (e 60 secondi dopo l'accensione) se ce n'è una nuova; non installa mai niente senza il tuo OK.
+
+1. Premi **Cerca aggiornamenti** (oppure aspetta il controllo automatico).
+2. Se c'è una versione nuova compare **Installa la versione X.Y.Z**: premilo e non spegnere la scheda.
+3. La scheda scarica il file, si riavvia da sola e si ricollega al pannello; ricarica la pagina dopo circa 30 secondi. Le impostazioni restano.
+
+![Scheda aggiornamento firmware](docs/scheda-aggiornamento.png)
+
+### Tornare a una versione precedente
+
+Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/archivio/). Scarica il file che ti serve da GitHub (apri il file e premi *Download raw file*), poi nella scheda **Aggiornamento firmware** apri **Oppure scegli tu il file**, scegli il `.bin` e premi il pulsante di caricamento. La scheda si riavvia con quella versione.
+
+| Versione | File | Novità |
+|---|---|---|
+| 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
+| 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
+| 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
+| 1.0.0 | [BKLightClock-1.0.0.bin](web/firmware/archivio/BKLightClock-1.0.0.bin) | Prima versione |
+
+Attenzione: usa i file `BKLightClock-*.bin` (solo il programma), non `bk-light-clock-esp32s3.bin` che è il file unito dell'installer da browser. La **1.0.0 non ha la pagina di aggiornamento**: dopo averla installata per tornare a una versione nuova serve di nuovo la [pagina di installazione](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/) via USB. Se una versione vecchia non riconosce una impostazione nuova, la ignora e il resto continua a funzionare.
 
 ## Compilare da sorgente (Arduino IDE)
 
@@ -57,7 +109,7 @@ Cartella `BKLightClock/` (tutto il codice è in `app.cpp` e `pages.h`).
 
 ## Protocollo del pannello
 
-Il pannello espone il servizio `0000fa02-…` (scrittura) e la notifica `0000fa03-…`. Dopo il handshake `08 00 01 80 0E 06 32 00` / `04 00 05 80`, ogni fotogramma è un PNG 32×32 (header di 15 byte con CRC) inviato a blocchi; il firmware lo rimanda ogni 3 s perché altrimenti il pannello torna alla sua animazione.
+Il pannello espone il servizio `0000fa02-…` (scrittura) e la notifica `0000fa03-…`. Dopo il handshake `08 00 01 80 HH MM SS 00` (con l'ora attuale) / `04 00 05 80`, ogni fotogramma è un PNG 32×32 (header di 15 byte con CRC) inviato a blocchi; il firmware lo rimanda ogni 3 s perché altrimenti il pannello torna alla sua animazione. Per l'orologio del pannello il comando è `0B 00 06 01 <stile> 01 01 <anno> <mese> <giorno> <giorno della settimana> 00`, dato dopo l'ora del handshake.
 
 ## Crediti
 
