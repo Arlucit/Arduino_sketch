@@ -325,5 +325,69 @@ static const char *const DAYN[5][7] = {{"DOM", "LUN", "MAR", "MER", "GIO", "VEN"
 static const char *const MONN[5][12] = {{"GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"},
     {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"}, {"ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"},
     {"JAN", "FEV", "MAR", "AVR", "MAI", "JUN", "JUL", "AOU", "SEP", "OCT", "NOV", "DEC"}, {"JAN", "FEB", "MAR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"}};
+
+// ---------- Previsioni dei prossimi 4 giorni: giorno, mini icona 5x5, massima e minima ----------
+struct FcView {
+  int wd[4], code[4], mx[4], mn[4];  // giorno della settimana (0=dom), codice meteo, massima e minima nell'unita' scelta
+  float mxC[4], mnC[4];              // gli stessi valori in gradi Celsius, per i colori
+};
+static inline void fcIcon(Canvas &g, int code, int x, int y) {
+  static const char *const ART[8][5] = {
+      {"..O..", ".YYY.", "OYYYO", ".YYY.", "..O.."},   // sereno
+      {"YY.O.", "YYCC.", ".CCCC", "CCCCC", "....."},   // poco nuvoloso
+      {"..GG.", ".GGGG", "CCCCC", "CCCCC", ".CCC."},   // nuvoloso
+      {"FFFFF", ".....", ".FFFF", ".....", "FFFF."},   // nebbia
+      {"..GG.", ".GGGG", "GGGGG", ".B.B.", "B.B.."},   // pioggia
+      {"..GG.", ".GGGG", "GGGGG", ".B...", "...B."},   // pioggerella
+      {"..CC.", ".CCCC", "CCCCC", ".S.S.", "..S.."},   // neve
+      {"..GG.", ".GGGG", "GGGGG", "..LL.", ".L..."}};  // temporale
+  int k = (int)sceneOf(code);  // l'ordine di Scene: sereno, poco nuv., nuvoloso, nebbia, pioggia, pioggerella, neve, temporale
+  for (int j = 0; j < 5; j++)
+    for (int i = 0; i < 5; i++) {
+      uint32_t c = 0;
+      switch (ART[k][j][i]) {
+        case 'Y': c = 0xFFD200; break;
+        case 'O': c = 0xFFA000; break;
+        case 'C': c = 0xC8CDD7; break;
+        case 'G': c = 0x78829B; break;
+        case 'F': c = 0x96A0AA; break;
+        case 'B': c = 0x3C8CFF; break;
+        case 'S': c = 0xF0F5FF; break;
+        case 'L': c = 0xFFE600; break;
+      }
+      if (c) g.put(x + i, y + j, c);
+    }
+}
+static inline void pageForecast(Canvas &g, const FcView &f, int lang) {
+  g.clear();
+  for (int r = 0; r < 4; r++) {
+    int y = 1 + r * 8;
+    bool we = f.wd[r] == 0 || f.wd[r] == 6;
+    text(g, DAYN[lang][f.wd[r]], 0, y + 1, we ? 0xFFB050 : 0xEBF0FF);
+    fcIcon(g, f.code[r], 11, y + 1);
+    char b[8];
+    snprintf(b, sizeof(b), "%d", f.mx[r]);
+    text(g, b, 24 - textW(b), y + 1, tempColor(f.mxC[r]));
+    snprintf(b, sizeof(b), "%d", f.mn[r]);
+    text(g, b, 32 - textW(b), y + 1, tempColor(f.mnC[r]));
+    if (r < 3) g.rect(0, y + 7, 32, 1, 0x14141E);
+  }
+}
+// Variante: i 4 giorni nei 4 angoli (2x2): giorno in alto, a sinistra l'icona, a destra massima e minima una sopra l'altra
+static inline void pageForecast4(Canvas &g, const FcView &f, int lang) {
+  g.clear();
+  for (int r = 0; r < 4; r++) {
+    int x0 = (r % 2) * 16, y0 = (r / 2) * 16;
+    bool we = f.wd[r] == 0 || f.wd[r] == 6;
+    text(g, DAYN[lang][f.wd[r]], x0 + 2, y0, we ? 0xFFB050 : 0xEBF0FF);
+    fcIcon(g, f.code[r], x0 + 1, y0 + 8);
+    char b[8];
+    snprintf(b, sizeof(b), "%d", f.mx[r]);
+    text(g, b, x0 + 15 - textW(b), y0 + 6, tempColor(f.mxC[r]));
+    snprintf(b, sizeof(b), "%d", f.mn[r]);
+    text(g, b, x0 + 15 - textW(b), y0 + 11, tempColor(f.mnC[r]));
+  }
+  g.rect(15, 0, 1, 32, 0x14141E);
+}
 static const uint32_t PIECE_RGB[7] = {0xFF2828, 0xFF8C00, 0xFFE600, 0x28EB46, 0x00E1FF, 0x3264FF, 0xC83CFF};
 static const int SLOT_X[4] = {1, 8, 18, 25};

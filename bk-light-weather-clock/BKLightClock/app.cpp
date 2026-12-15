@@ -27,7 +27,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.1.0"
+#define FW_VER "1.2.0"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -52,6 +52,7 @@ struct Settings {
   uint16_t timeSecs = 20;  // secondi pagina ora
   uint16_t wxSecs = 8;     // secondi pagina meteo della citta' principale
   uint16_t citySecs = 8;   // secondi di ogni altra citta'
+  uint16_t fcSecs = 8;     // secondi pagina previsioni dei 4 giorni (0 = non mostrarla)
   uint8_t speed = 6;       // caduta blocchi: 1 lenta ... 10 velocissima
   uint8_t trSpeed = 5;     // scorrimento tra pagine: 1 lento ... 10 veloce
   uint8_t msgSpeed = 5;    // scorrimento messaggi: 1 lento ... 10 veloce
@@ -98,10 +99,10 @@ struct Weather {
   bool haveOffset = false;
   uint32_t updated = 0;
   bool haveFc = false;
-  int8_t fcMax[3] = {0, 0, 0};
-  int8_t fcMin[3] = {0, 0, 0};
-  uint8_t fcHum[3] = {0, 0, 0};
-  uint8_t fcCode[3] = {0, 0, 0};
+  int8_t fcMax[4] = {0, 0, 0, 0};   // previsioni dei 4 giorni dopo oggi
+  int8_t fcMin[4] = {0, 0, 0, 0};
+  uint8_t fcCode[4] = {0, 0, 0, 0};
+  uint8_t fcWd[4] = {0, 0, 0, 0};   // giorno della settimana (0 = domenica)
 };
 
 struct GeoEnt {
@@ -112,7 +113,7 @@ struct GeoEnt {
   bool bad = false;
 };
 
-enum PType { PG_TIME, PG_WX, PG_CITY, PG_MSG };
+enum PType { PG_TIME, PG_WX, PG_CITY, PG_MSG, PG_FC };
 struct Page {
   PType t;
   int i;
@@ -239,6 +240,7 @@ void loadSettings() {
   cfg.timeSecs = prefs.getUShort("tsec", 20);
   cfg.wxSecs = prefs.getUShort("wsec", 8);
   cfg.citySecs = prefs.getUShort("csec", 8);
+  cfg.fcSecs = prefs.getUShort("fsec", 8);
   cfg.speed = constrain(prefs.getUChar("spd", 6), 1, 10);
   cfg.trSpeed = constrain(prefs.getUChar("trspd", 5), 1, 10);
   cfg.msgSpeed = constrain(prefs.getUChar("mspd", 5), 1, 10);
@@ -327,6 +329,7 @@ void saveSettings() {
   prefs.putUShort("tsec", cfg.timeSecs);
   prefs.putUShort("wsec", cfg.wxSecs);
   prefs.putUShort("csec", cfg.citySecs);
+  prefs.putUShort("fsec", cfg.fcSecs);
   prefs.putUChar("spd", cfg.speed);
   prefs.putUChar("trspd", cfg.trSpeed);
   prefs.putUChar("mspd", cfg.msgSpeed);
@@ -427,7 +430,7 @@ bool fetchCity(int i, const String &city, const String &cc) {
            "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
            "&current=temperature_2m,relative_humidity_2m,weather_code,is_day"
            "&daily=weather_code,temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean"
-           "&forecast_days=1&timezone=auto",
+           "&forecast_days=5&timezone=auto",
            ge->lat, ge->lon);
   String body;
   if (!httpsGet(String(url), body)) {
@@ -450,13 +453,17 @@ bool fetchCity(int i, const String &city, const String &cc) {
     w.utcOffset = doc["utc_offset_seconds"] | 0;
     w.haveOffset = true;
     JsonObject dd = doc["daily"];
-    w.haveFc = false;
+    w.haveFc = dd["time"].size() >= 5 && dd["temperature_2m_max"].size() >= 5 && dd["temperature_2m_min"].size() >= 5 && dd["weather_code"].size() >= 5;
     if (w.haveFc)
-      for (int k = 0; k < 3; k++) {
-        w.fcMax[k] = (int8_t)lroundf(dd["temperature_2m_max"][k] | 0.0f);
-        w.fcMin[k] = (int8_t)lroundf(dd["temperature_2m_min"][k] | 0.0f);
-        w.fcHum[k] = (uint8_t)constrain((int)lroundf(dd["relative_humidity_2m_mean"][k] | 0.0f), 0, 99);
-        w.fcCode[k] = (uint8_t)(dd["weather_code"][k] | 0);
+      for (int k = 0; k < 4; k++) {  // si salta il giorno 0 (oggi): e' gia' nella pagina del meteo
+        w.fcMax[k] = (int8_t)lroundf(dd["temperature_2m_max"][k + 1] | 0.0f);
+        w.fcMin[k] = (int8_t)lroundf(dd["temperature_2m_min"][k + 1] | 0.0f);
+        w.fcCode[k] = (uint8_t)(dd["weather_code"][k + 1] | 0);
+        int yy = 2000, mm = 1, d2 = 1;
+        sscanf(dd["time"][k + 1] | "", "%d-%d-%d", &yy, &mm, &d2);
+        static const int T[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};  // giorno della settimana dalla data
+        int y2 = mm < 3 ? yy - 1 : yy;
+        w.fcWd[k] = (uint8_t)((y2 + y2 / 4 - y2 / 100 + y2 / 400 + T[constrain(mm, 1, 12) - 1] + d2) % 7);
       }
     strlcpy(w.name, ge->name, sizeof(w.name));
     strlcpy(w.cc, ge->cc, sizeof(w.cc));
@@ -1127,6 +1134,18 @@ void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct
       if (getWx(p.i, w)) pageWeather(g, viewOf(w), now);
       else g.clear();
       break;
+    case PG_FC:
+      if (getWx(p.i, w) && w.haveFc) {
+        FcView f;
+        for (int k = 0; k < 4; k++) {
+          f.wd[k] = w.fcWd[k]; f.code[k] = w.fcCode[k];
+          f.mxC[k] = w.fcMax[k]; f.mnC[k] = w.fcMin[k];
+          f.mx[k] = (int)lroundf(cfg.fahrenheit ? w.fcMax[k] * 9.0f / 5.0f + 32.0f : (float)w.fcMax[k]);
+          f.mn[k] = (int)lroundf(cfg.fahrenheit ? w.fcMin[k] * 9.0f / 5.0f + 32.0f : (float)w.fcMin[k]);
+        }
+        pageForecast4(g, f, constrain((int)cfg.lang, 0, LANG_N - 1));
+      } else g.clear();
+      break;
     case PG_CITY:
       if (getWx(p.i, w)) {
         time_t l = time(nullptr) + w.utcOffset;
@@ -1278,6 +1297,7 @@ void handleStatus() {
   c["tsec"] = cfg.timeSecs;
   c["wsec"] = cfg.wxSecs;
   c["csec"] = cfg.citySecs;
+  c["fsec"] = cfg.fcSecs;
   c["non"] = cfg.nightOn;
   c["nst"] = cfg.nightStart;
   c["nen"] = cfg.nightEnd;
@@ -1315,6 +1335,7 @@ void handleConfig() {
   cfg.timeSecs = constrain(server.arg("tsec").toInt(), 5, 300);
   cfg.wxSecs = constrain(server.arg("wsec").toInt(), 3, 120);
   cfg.citySecs = constrain(server.arg("csec").toInt(), 3, 120);
+  if (server.hasArg("fsec")) cfg.fcSecs = constrain(server.arg("fsec").toInt(), 0, 120);
   cfg.nightOn = server.arg("non") == "1";
   cfg.nightStart = constrain(server.arg("nst").toInt(), 0, 1439);
   cfg.nightEnd = constrain(server.arg("nen").toInt(), 0, 1439);
@@ -2224,10 +2245,12 @@ int buildPages(Page *pg) {
   xSemaphoreTake(mtx, portMAX_DELAY);
   int nc = nCity, nm = nMsg;
   for (int i = 0; i < nc; i++) ok[i] = wxs[i].valid && wxs[i].haveOffset;
+  bool fc = nc > 0 && wxs[0].valid && wxs[0].haveFc && cfg.fcSecs > 0;
   xSemaphoreGive(mtx);
   pg[n++] = Page{PG_TIME, 0};
   bool strip = nPan > 1 && layCols != layRows;  // in fila: l'ora e il meteo stanno nella stessa pagina
   if (!strip && nc > 0 && ok[0]) pg[n++] = Page{PG_WX, 0};
+  if (!strip && nc > 0 && ok[0] && fc) pg[n++] = Page{PG_FC, 0};
   for (int i = 1; i < nc && !strip; i++)
     if (ok[i]) pg[n++] = Page{PG_CITY, i};
   for (int i = 0; i < nm; i++) pg[n++] = Page{PG_MSG, i};
@@ -2246,6 +2269,7 @@ bool pageDone(const Page &p, uint32_t now) {
     case PG_TIME: return !engine.animating(tickNow) && el >= cfg.timeSecs * 1000UL;
     case PG_WX: return el >= cfg.wxSecs * 1000UL;
     case PG_CITY: return el >= cfg.citySecs * 1000UL;
+    case PG_FC: return el >= cfg.fcSecs * 1000UL;
     case PG_MSG: return el >= msgDurationMs(p.i);
   }
   return false;
