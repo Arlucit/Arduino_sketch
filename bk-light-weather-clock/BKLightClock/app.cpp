@@ -27,7 +27,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.3.1"
+#define FW_VER "1.3.3"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -2106,7 +2106,7 @@ static void healthCheck() {
   }
   if (badWeb >= 2) { Serial.println("Server web non risponde: riavvio"); delay(100); ESP.restart(); }
   if (badPing == 3) { Serial.println("Router non risponde: riconnetto il Wi-Fi"); WiFi.disconnect(); delay(200); WiFi.reconnect(); }
-  if (badPing >= 6) { Serial.println("Router irraggiungibile: riavvio"); delay(100); ESP.restart(); }
+  if (badPing >= 6 && badPing % 6 == 0) { Serial.println("Router irraggiungibile: riconnetto il Wi-Fi"); WiFi.disconnect(); delay(200); WiFi.reconnect(); }
 }
 
 static void healthTask(void *) {
@@ -2220,6 +2220,8 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // sceglie l'access point col segnale migliore, non il primo trovato
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   migrateOld();
   xTaskCreate(resetTask, "reset", 2560, nullptr, 1, nullptr);
 
