@@ -62,7 +62,7 @@ Tutto si imposta dalla pagina web `http://bkclock.local` (o dall'IP che scorre s
 
 ### Stile dell'orologio
 
-Nelle *Impostazioni* il menu **Stile dell'orologio** cambia la pagina dell'ora (il Tetris resta il predefinito):
+Nelle *Impostazioni* il menu **Stile dell'orologio** cambia la pagina dell'ora (il Tetris resta il predefinito). Sotto il menu ci sono le **miniature**: toccane una per sceglierla; in fondo alla scheda una **simulazione** mostra l'orologio come verrà sul pannello, con l'ora del telefono o del computer, e si aggiorna subito quando cambi stile, carattere, colori o 12/24 ore (il Tetris, che sul pannello è animato, nella simulazione è un disegno fisso):
 
 ![Stili dell'orologio](docs/stili-orologio.png)
 
@@ -109,6 +109,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 | Versione | File | Novità |
 |---|---|---|
 | 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |
+| 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Miniature e simulazione degli stili nella pagina web |
 | 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
 | 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
 | 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
