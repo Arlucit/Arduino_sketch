@@ -108,8 +108,8 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
-| 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |
 | 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Miniature e simulazione degli stili nella pagina web |
+| 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |
 | 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
 | 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
 | 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
