@@ -27,7 +27,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.2.0"
+#define FW_VER "1.2.1"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -1143,7 +1143,7 @@ void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct
           f.mx[k] = (int)lroundf(cfg.fahrenheit ? w.fcMax[k] * 9.0f / 5.0f + 32.0f : (float)w.fcMax[k]);
           f.mn[k] = (int)lroundf(cfg.fahrenheit ? w.fcMin[k] * 9.0f / 5.0f + 32.0f : (float)w.fcMin[k]);
         }
-        pageForecast4(g, f, constrain((int)cfg.lang, 0, LANG_N - 1));
+        pageForecast4(g, f, constrain((int)cfg.lang, 0, LANG_N - 1), now);
       } else g.clear();
       break;
     case PG_CITY:

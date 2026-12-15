@@ -331,40 +331,57 @@ struct FcView {
   int wd[4], code[4], mx[4], mn[4];  // giorno della settimana (0=dom), codice meteo, massima e minima nell'unita' scelta
   float mxC[4], mnC[4];              // gli stessi valori in gradi Celsius, per i colori
 };
-static inline void fcIcon(Canvas &g, int code, int x, int y) {
-  static const char *const ART[8][5] = {
-      {"..O..", ".YYY.", "OYYYO", ".YYY.", "..O.."},   // sereno
-      {"YY.O.", "YYCC.", ".CCCC", "CCCCC", "....."},   // poco nuvoloso
-      {"..GG.", ".GGGG", "CCCCC", "CCCCC", ".CCC."},   // nuvoloso
-      {"FFFFF", ".....", ".FFFF", ".....", "FFFF."},   // nebbia
-      {"..GG.", ".GGGG", "GGGGG", ".B.B.", "B.B.."},   // pioggia
-      {"..GG.", ".GGGG", "GGGGG", ".B...", "...B."},   // pioggerella
-      {"..CC.", ".CCCC", "CCCCC", ".S.S.", "..S.."},   // neve
-      {"..GG.", ".GGGG", "GGGGG", "..LL.", ".L..."}};  // temporale
-  int k = (int)sceneOf(code);  // l'ordine di Scene: sereno, poco nuv., nuvoloso, nebbia, pioggia, pioggerella, neve, temporale
-  for (int j = 0; j < 5; j++)
-    for (int i = 0; i < 5; i++) {
-      uint32_t c = 0;
-      switch (ART[k][j][i]) {
-        case 'Y': c = 0xFFD200; break;
-        case 'O': c = 0xFFA000; break;
-        case 'C': c = 0xC8CDD7; break;
-        case 'G': c = 0x78829B; break;
-        case 'F': c = 0x96A0AA; break;
-        case 'B': c = 0x3C8CFF; break;
-        case 'S': c = 0xF0F5FF; break;
-        case 'L': c = 0xFFE600; break;
-      }
-      if (c) g.put(x + i, y + j, c);
+static inline void fcIcon(Canvas &g, int code, int x, int y, uint32_t t) {
+  const uint32_t Y = 0xFFD200, O = 0xFFA000, C = 0xC8CDD7, G = 0x78829B, F = 0x96A0AA, B = 0x3C8CFF, S = 0xF0F5FF, L = 0xFFE600;
+  const int f2 = (t / 450) % 2, dx = ((t / 600) % 4 == 1 || (t / 600) % 4 == 2) ? 1 : 0;
+  auto P = [&](int i, int j, uint32_t c) { g.put(x + i, y + j, c); };
+  auto R = [&](int i, int j, int w, uint32_t c) { for (int k = 0; k < w; k++) P(i + k, j, c); };
+  switch (sceneOf(code)) {
+    case S_CLEAR:  // i raggi passano da croce a diagonale
+      g.rect(x + 1, y + 1, 3, 3, f2 ? 0xFFE040 : Y);
+      if (f2) { P(2, 0, O); P(0, 2, O); P(4, 2, O); P(2, 4, O); }
+      else { P(0, 0, O); P(4, 0, O); P(0, 4, O); P(4, 4, O); }
+      break;
+    case S_PARTLY:  // sole che respira e nuvola che va avanti e indietro
+      g.rect(x, y, 2, 2, f2 ? 0xFFE040 : Y);
+      P(f2 ? 2 : 0, f2 ? 0 : 2, O);
+      R(dx + 1, 2, 2, C); R(dx, 3, 4, C); R(dx, 4, 4, C);
+      break;
+    case S_CLOUDY:  // due nuvole che si incrociano
+      R(dx + 1, 0, 2, G); R(dx, 1, 4, G);
+      R(1 - dx + 1, 2, 2, C); R(1 - dx, 3, 4, C); R(1 - dx, 4, 4, C);
+      break;
+    case S_FOG:
+      for (int i = 0; i < 3; i++) R(((t / 350 + i) % 4 < 2 ? 0 : 1) + (i % 2), i * 2, 4, i % 2 ? 0x6A737C : F);
+      break;
+    case S_RAIN:
+      R(2, 0, 2, G); R(1, 1, 4, G); R(0, 2, 5, G);
+      if (f2) { P(1, 3, B); P(3, 3, B); P(0, 4, B); P(4, 4, B); } else { P(0, 3, B); P(4, 3, B); P(1, 4, B); P(3, 4, B); }
+      break;
+    case S_DRIZZLE:
+      R(2, 0, 2, G); R(1, 1, 4, G); R(0, 2, 5, G);
+      if (f2) { P(1, 3, B); P(3, 4, B); } else { P(3, 3, B); P(1, 4, B); }
+      break;
+    case S_SNOW:
+      R(2, 0, 2, C); R(1, 1, 4, C); R(0, 2, 5, C);
+      if (f2) { P(1, 3, S); P(3, 3, S); P(2, 4, S); } else { P(2, 3, S); P(1, 4, S); P(3, 4, S); }
+      break;
+    case S_STORM: {
+      bool fl = (t / 160) % 5 < 2;
+      uint32_t cc = fl ? 0xAAAFBE : G;
+      R(2, 0, 2, cc); R(1, 1, 4, cc); R(0, 2, 5, cc);
+      if (fl) { P(2, 3, L); P(3, 3, L); P(1, 4, L); }
+      break;
     }
+  }
 }
-static inline void pageForecast(Canvas &g, const FcView &f, int lang) {
+static inline void pageForecast(Canvas &g, const FcView &f, int lang, uint32_t t = 0) {
   g.clear();
   for (int r = 0; r < 4; r++) {
     int y = 1 + r * 8;
     bool we = f.wd[r] == 0 || f.wd[r] == 6;
     text(g, DAYN[lang][f.wd[r]], 0, y + 1, we ? 0xFFB050 : 0xEBF0FF);
-    fcIcon(g, f.code[r], 11, y + 1);
+    fcIcon(g, f.code[r], 11, y + 1, t);
     char b[8];
     snprintf(b, sizeof(b), "%d", f.mx[r]);
     text(g, b, 24 - textW(b), y + 1, tempColor(f.mxC[r]));
@@ -374,13 +391,13 @@ static inline void pageForecast(Canvas &g, const FcView &f, int lang) {
   }
 }
 // Variante: i 4 giorni nei 4 angoli (2x2): giorno in alto, a sinistra l'icona, a destra massima e minima una sopra l'altra
-static inline void pageForecast4(Canvas &g, const FcView &f, int lang) {
+static inline void pageForecast4(Canvas &g, const FcView &f, int lang, uint32_t t = 0) {
   g.clear();
   for (int r = 0; r < 4; r++) {
     int x0 = (r % 2) * 16, y0 = (r / 2) * 16;
     bool we = f.wd[r] == 0 || f.wd[r] == 6;
     text(g, DAYN[lang][f.wd[r]], x0 + 2, y0, we ? 0xFFB050 : 0xEBF0FF);
-    fcIcon(g, f.code[r], x0 + 1, y0 + 8);
+    fcIcon(g, f.code[r], x0 + 1, y0 + 8, t);
     char b[8];
     snprintf(b, sizeof(b), "%d", f.mx[r]);
     text(g, b, x0 + 15 - textW(b), y0 + 6, tempColor(f.mxC[r]));
