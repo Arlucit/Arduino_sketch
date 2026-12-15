@@ -113,9 +113,8 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 | 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
 | 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
 | 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
-| 1.0.0 | [BKLightClock-1.0.0.bin](web/firmware/archivio/BKLightClock-1.0.0.bin) | Prima versione |
 
-Attenzione: usa i file `BKLightClock-*.bin` (solo il programma), non `bk-light-clock-esp32s3.bin` che è il file unito dell'installer da browser. La **1.0.0 non ha la pagina di aggiornamento**: dopo averla installata per tornare a una versione nuova serve di nuovo la [pagina di installazione](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/) via USB. Se una versione vecchia non riconosce una impostazione nuova, la ignora e il resto continua a funzionare.
+Attenzione: usa i file `BKLightClock-*.bin` (solo il programma), non `bk-light-clock-esp32s3.bin` che è il file unito dell'installer da browser. Le versioni in archivio hanno tutte la pagina di aggiornamento, quindi si può passare da una all'altra dal browser. Se una versione vecchia non riconosce una impostazione nuova, la ignora e il resto continua a funzionare.
 
 ## Compilare da sorgente (Arduino IDE)
 
