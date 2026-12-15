@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static const int PW = 32, PH = 32;
 struct Canvas {
@@ -405,6 +406,156 @@ static inline void pageForecast4(Canvas &g, const FcView &f, int lang, uint32_t 
     text(g, b, x0 + 15 - textW(b), y0 + 11, tempColor(f.mnC[r]));
   }
   g.rect(15, 0, 1, 32, 0x14141E);
+}
+
+// ---------- Stili alternativi dell'orologio (0 = Tetris, disegnato dal motore a blocchi) ----------
+#define CLK_STYLES 8  // 0 Tetris, 1 digitale grande, 2 sette segmenti, 3 con secondi, 4 analogico classico, 5 analogico minimale, 6 analogico con data, 7 tutto schermo
+#define CLK_FONTS 4   // 0 standard (a blocchi), 1 sottile, 2 grassetto, 3 corsivo
+// colori di partenza di ogni stile: colore 1, 2 e 3 (il loro uso cambia da stile a stile)
+static inline void clkDefaults(int style, uint32_t *c) {
+  static const uint32_t D[CLK_STYLES][3] = {{0xFFFFFF, 0x32D0FF, 0xFF5A5A}, {0xFFFFFF, 0x32D0FF, 0xFF5A5A}, {0xFF2A1E, 0xFF8C28, 0xFF2A1E}, {0x5AE15A, 0xFFAA00, 0x8A8A99},
+                                            {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF5A5A}};
+  for (int i = 0; i < 3; i++) c[i] = D[style < 0 || style >= CLK_STYLES ? 1 : style][i];
+}
+static inline uint32_t dimc(uint32_t c, int num, int den) {
+  return ((((c >> 16) & 255) * num / den) << 16) | ((((c >> 8) & 255) * num / den) << 8) | ((c & 255) * num / den);
+}
+static inline void clkDateText(Canvas &g, const struct tm &t, int lang, int y, uint32_t col) {
+  char b[16];
+  snprintf(b, sizeof(b), "%s %d", DAYN[lang][t.tm_wday], t.tm_mday);
+  text(g, b, (PW - textW(b)) / 2, y, col);
+}
+// Cifra disegnata in una scatola w x h con il carattere scelto. Il carattere standard e' quello a blocchi 3x5;
+// gli altri sono tracciati con linee (sottile = 1 punto, grassetto = piu' punti, corsivo = inclinato)
+static inline void clkGlyph(Canvas &g, int d, int x, int y, int w, int h, int font, uint32_t c) {
+  d = d < 0 ? 0 : d % 10;
+  if (font <= 0 || font >= CLK_FONTS) {
+    const char *f = strchr(CHARS, '0' + d);
+    uint16_t gl = GL[f - CHARS];
+    for (int i = 0; i < 15; i++)
+      if (gl & (1 << (14 - i))) {
+        int cx = i % 3, cy = i / 3;
+        g.rect(x + cx * w / 3, y + cy * h / 5, (cx + 1) * w / 3 - cx * w / 3, (cy + 1) * h / 5 - cy * h / 5, c);
+      }
+    return;
+  }
+  static const float SG[10][5][4] = {
+      {{0, 0, 1, 0}, {1, 0, 1, 2}, {1, 2, 0, 2}, {0, 2, 0, 0}, {0, 0, 0, 0}},
+      {{0.5f, 0, 0.5f, 2}, {0.5f, 0, 0, 0.5f}, {0.5f, 0, 0.5f, 0}, {0.5f, 0, 0.5f, 0}, {0.5f, 0, 0.5f, 0}},
+      {{0, 0, 1, 0}, {1, 0, 1, 1}, {1, 1, 0, 1}, {0, 1, 0, 2}, {0, 2, 1, 2}},
+      {{0, 0, 1, 0}, {1, 0, 1, 2}, {1, 2, 0, 2}, {0.3f, 1, 1, 1}, {0, 0, 0, 0}},
+      {{0, 0, 0, 1}, {0, 1, 1, 1}, {1, 0, 1, 2}, {1, 0, 1, 0}, {1, 0, 1, 0}},
+      {{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 2}, {1, 2, 0, 2}},
+      {{1, 0, 0, 0}, {0, 0, 0, 2}, {0, 2, 1, 2}, {1, 2, 1, 1}, {1, 1, 0, 1}},
+      {{0, 0, 1, 0}, {1, 0, 0.35f, 2}, {1, 0, 1, 0}, {1, 0, 1, 0}, {1, 0, 1, 0}},
+      {{0, 0, 1, 0}, {1, 0, 1, 2}, {1, 2, 0, 2}, {0, 2, 0, 0}, {0, 1, 1, 1}},
+      {{1, 1, 0, 1}, {0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 2}, {1, 2, 0, 2}}};
+  bool big = h >= 14;
+  int t = font == 2 ? (big ? 3 : 2) : (big && font == 3 ? 2 : 1);
+  int sh = font == 3 ? (big ? 3 : 1) : 0;  // inclinazione: quanto si sposta la parte alta
+  float W = (float)(w - t - sh), H = (float)(h - t);
+  for (int k = 0; k < 5; k++) {
+    const float *q = SG[d][k];
+    if (q[0] == q[2] && q[1] == q[3]) continue;
+    int xa = x + lroundf(q[0] * W) + lroundf(sh * (1.0f - q[1] / 2.0f)), ya = y + lroundf(q[1] / 2.0f * H);
+    int xb = x + lroundf(q[2] * W) + lroundf(sh * (1.0f - q[3] / 2.0f)), yb = y + lroundf(q[3] / 2.0f * H);
+    for (int oy = 0; oy < t; oy++)
+      for (int ox = 0; ox < t; ox++) g.line(xa + ox, ya + oy, xb + ox, yb + oy, c);
+  }
+}
+// sette segmenti 6x11: a b c d e f g
+static inline void seg7(Canvas &g, int x, int y, int d, uint32_t on, uint32_t off) {
+  static const uint8_t M[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+  uint8_t m = M[d % 10];
+  auto sg = [&](int k, int sx, int sy, int w, int h) { g.rect(x + sx, y + sy, w, h, (m >> k) & 1 ? on : off); };
+  sg(0, 1, 0, 4, 1); sg(1, 5, 1, 1, 4); sg(2, 5, 6, 1, 4); sg(3, 1, 10, 4, 1); sg(4, 0, 6, 1, 4); sg(5, 0, 1, 1, 4); sg(6, 1, 5, 4, 1);
+}
+static inline void clkHand(Canvas &g, int cx, int cy, float ang, float len, uint32_t c, float tail = 0) {
+  float a = ang * 0.01745329f;  // gradi dalle 12, in senso orario
+  float dx = sinf(a), dy = -cosf(a);
+  g.line(cx - lroundf(dx * tail), cy - lroundf(dy * tail), cx + lroundf(dx * len), cy + lroundf(dy * len), c);
+}
+static inline void clkFace(Canvas &g, int cx, int cy, int r, bool ring, bool all, uint32_t tickc, uint32_t major) {
+  if (ring) for (int a = 0; a < 360; a += 3) g.put(cx + lroundf(sinf(a * 0.01745329f) * r), cy - lroundf(cosf(a * 0.01745329f) * r), 0x2A2F40);
+  for (int h = 0; h < 12; h++) {
+    bool mj = h % 3 == 0;
+    if (!all && !mj) continue;
+    float a = h * 30 * 0.01745329f;
+    float r0 = mj ? r - 3 : r - 1, r1 = r;
+    g.line(cx + lroundf(sinf(a) * r0), cy - lroundf(cosf(a) * r0), cx + lroundf(sinf(a) * r1), cy - lroundf(cosf(a) * r1), mj ? major : tickc);
+  }
+}
+// pal = colori 1, 2, 3 (da clkDefaults o scelti dall'utente); font = 0..3 (vale per gli stili digitali)
+static inline void paintClock(Canvas &g, int style, bool colon, bool h12, const struct tm &t, int lang, int font, const uint32_t *pal) {
+  g.clear();
+  const uint32_t c1 = pal[0], c2 = pal[1], c3 = pal[2];
+  float sec = (float)t.tm_sec, mi = t.tm_min + sec / 60.0f, ho = (t.tm_hour % 12) + mi / 60.0f;
+  int h = t.tm_hour;
+  if (h12) { h %= 12; if (h == 0) h = 12; }
+  int d[4] = {h / 10, h % 10, t.tm_min / 10, t.tm_min % 10};
+  switch (style) {
+    case 1: {  // digitale grande: ore e minuti a doppia altezza, data e barra dei secondi
+      static const int X[4] = {0, 8, 18, 26};
+      for (int i = 0; i < 4; i++) clkGlyph(g, d[i], X[i], 3, 6, 10, font, c1);
+      if (colon) { g.rect(15, 5, 2, 2, c2); g.rect(15, 10, 2, 2, c2); }
+      clkDateText(g, t, lang, 17, c2);
+      text(g, MONN[lang][t.tm_mon], (PW - 11) / 2, 23, dimc(c2, 1, 2));
+      g.rect(0, 30, 32, 1, dimc(c3, 1, 8));
+      g.rect(0, 30, (t.tm_sec * 32) / 60 + 1, 1, c3);
+      break;
+    }
+    case 2: {  // sette segmenti, come una sveglia
+      static const int X[4] = {1, 8, 18, 25};
+      for (int i = 0; i < 4; i++) seg7(g, X[i], 4, d[i], c1, dimc(c1, 1, 12));
+      if (colon) { g.rect(15, 7, 2, 2, c1); g.rect(15, 11, 2, 2, c1); }
+      clkDateText(g, t, lang, 20, c2);
+      for (int i = 0; i < 30; i++) g.put(1 + i, 28, i <= t.tm_sec / 2 ? c3 : dimc(c3, 1, 12));
+      break;
+    }
+    case 3: {  // ore e minuti grandi, secondi grandi sotto
+      static const int X[4] = {0, 8, 18, 26};
+      for (int i = 0; i < 4; i++) clkGlyph(g, d[i], X[i], 2, 6, 10, font, c1);
+      if (colon) { g.rect(15, 4, 2, 2, c1); g.rect(15, 9, 2, 2, c1); }
+      clkGlyph(g, t.tm_sec / 10, 9, 15, 6, 10, font, c2);
+      clkGlyph(g, t.tm_sec % 10, 17, 15, 6, 10, font, c2);
+      clkDateText(g, t, lang, 27, c3);
+      break;
+    }
+    case 4:  // analogico classico: 12 tacche, tre lancette
+      clkFace(g, 16, 16, 15, true, true, 0x6A6F80, c1);
+      clkHand(g, 16, 16, ho * 30, 7, c1);
+      clkHand(g, 16, 16, mi * 6, 11, c2);
+      clkHand(g, 16, 16, sec * 6, 13, c3, 3);
+      g.rect(15, 15, 2, 2, 0xFFD200);
+      break;
+    case 5: {  // analogico minimale: 4 tacche, lancette spesse e un puntino per i secondi
+      clkFace(g, 16, 16, 15, false, false, 0, c1);
+      for (int k = 0; k < 2; k++) {
+        clkHand(g, 16 + k, 16, ho * 30, 7, c1);
+        clkHand(g, 16 + k, 16, mi * 6, 11, c2);
+      }
+      float a = sec * 6 * 0.01745329f;
+      g.rect(15 + lroundf(sinf(a) * 13), 15 - lroundf(cosf(a) * 13), 2, 2, c3);
+      break;
+    }
+    case 6: {  // quadrante piccolo in alto, data sotto
+      clkFace(g, 16, 12, 11, true, true, 0x6A6F80, c1);
+      clkHand(g, 16, 12, ho * 30, 5, c1);
+      clkHand(g, 16, 12, mi * 6, 8, c2);
+      clkHand(g, 16, 12, sec * 6, 9, c3, 2);
+      g.put(16, 12, 0xFFD200);
+      clkDateText(g, t, lang, 26, c2);
+      break;
+    }
+    case 7:  // solo ore e minuti, a tutto schermo: ore sopra e minuti sotto, 15x15 punti per cifra
+      clkGlyph(g, d[0], 0, 0, 15, 15, font, c1);
+      clkGlyph(g, d[1], 16, 0, 15, 15, font, c1);
+      clkGlyph(g, d[2], 0, 16, 15, 15, font, c2);
+      clkGlyph(g, d[3], 16, 16, 15, 15, font, c2);
+      g.rect(0, 31, 32, 1, dimc(c3, 1, 8));
+      g.rect(0, 31, (t.tm_sec * 32) / 60 + 1, 1, c3);
+      break;
+  }
 }
 static const uint32_t PIECE_RGB[7] = {0xFF2828, 0xFF8C00, 0xFFE600, 0x28EB46, 0x00E1FF, 0x3264FF, 0xC83CFF};
 static const int SLOT_X[4] = {1, 8, 18, 25};

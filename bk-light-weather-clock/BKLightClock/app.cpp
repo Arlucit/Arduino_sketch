@@ -27,7 +27,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.2.1"
+#define FW_VER "1.3.0"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -52,6 +52,10 @@ struct Settings {
   uint16_t timeSecs = 20;  // secondi pagina ora
   uint16_t wxSecs = 8;     // secondi pagina meteo della citta' principale
   uint16_t citySecs = 8;   // secondi di ogni altra citta'
+  uint8_t clkFont = 0;     // carattere delle cifre degli stili digitali: 0 standard, 1 sottile, 2 grassetto, 3 corsivo
+  bool clkCust = false;    // colori scelti dall'utente per gli stili alternativi
+  uint32_t clkC[3] = {0xFFFFFF, 0x32D0FF, 0xFF5A5A};
+  uint8_t clkStyle = 0;    // stile dell'orologio: 0 Tetris, 1..6 digitali e analogici
   uint16_t fcSecs = 8;     // secondi pagina previsioni dei 4 giorni (0 = non mostrarla)
   uint8_t speed = 6;       // caduta blocchi: 1 lenta ... 10 velocissima
   uint8_t trSpeed = 5;     // scorrimento tra pagine: 1 lento ... 10 veloce
@@ -241,6 +245,12 @@ void loadSettings() {
   cfg.wxSecs = prefs.getUShort("wsec", 8);
   cfg.citySecs = prefs.getUShort("csec", 8);
   cfg.fcSecs = prefs.getUShort("fsec", 8);
+  cfg.clkStyle = constrain((int)prefs.getUChar("cst", 0), 0, CLK_STYLES - 1);
+  cfg.clkFont = constrain((int)prefs.getUChar("cfn", 0), 0, CLK_FONTS - 1);
+  cfg.clkCust = prefs.getBool("ccu", false);
+  cfg.clkC[0] = prefs.getUInt("cc1", 0xFFFFFF) & 0xFFFFFF;
+  cfg.clkC[1] = prefs.getUInt("cc2", 0x32D0FF) & 0xFFFFFF;
+  cfg.clkC[2] = prefs.getUInt("cc3", 0xFF5A5A) & 0xFFFFFF;
   cfg.speed = constrain(prefs.getUChar("spd", 6), 1, 10);
   cfg.trSpeed = constrain(prefs.getUChar("trspd", 5), 1, 10);
   cfg.msgSpeed = constrain(prefs.getUChar("mspd", 5), 1, 10);
@@ -330,6 +340,12 @@ void saveSettings() {
   prefs.putUShort("wsec", cfg.wxSecs);
   prefs.putUShort("csec", cfg.citySecs);
   prefs.putUShort("fsec", cfg.fcSecs);
+  prefs.putUChar("cst", cfg.clkStyle);
+  prefs.putUChar("cfn", cfg.clkFont);
+  prefs.putBool("ccu", cfg.clkCust);
+  prefs.putUInt("cc1", cfg.clkC[0]);
+  prefs.putUInt("cc2", cfg.clkC[1]);
+  prefs.putUInt("cc3", cfg.clkC[2]);
   prefs.putUChar("spd", cfg.speed);
   prefs.putUChar("trspd", cfg.trSpeed);
   prefs.putUChar("mspd", cfg.msgSpeed);
@@ -1115,6 +1131,13 @@ uint32_t msgDurationMs(int i) {
 }
 
 void paintTime(Canvas &g, bool colon, const struct tm &t) {
+  if (cfg.clkStyle > 0) {
+    uint32_t pal[3];
+    if (cfg.clkCust) for (int i = 0; i < 3; i++) pal[i] = cfg.clkC[i];
+    else clkDefaults(cfg.clkStyle, pal);
+    paintClock(g, cfg.clkStyle, colon, cfg.h12, t, constrain((int)cfg.lang, 0, LANG_N - 1), cfg.clkFont, pal);
+    return;
+  }
   g.clear();
   engine.render(tickNow, SLOT_X, [&](int x, int y, int k) { g.put(x, y, PIECE_RGB[k]); });
   char day[12];
@@ -1298,6 +1321,14 @@ void handleStatus() {
   c["wsec"] = cfg.wxSecs;
   c["csec"] = cfg.citySecs;
   c["fsec"] = cfg.fcSecs;
+  c["cst"] = cfg.clkStyle;
+  c["cfn"] = cfg.clkFont;
+  c["ccu"] = cfg.clkCust;
+  for (int i = 0; i < 3; i++) {
+    char hx[10];
+    snprintf(hx, sizeof(hx), "#%06X", (unsigned)(cfg.clkC[i] & 0xFFFFFF));
+    c[i == 0 ? "cc1" : i == 1 ? "cc2" : "cc3"] = hx;
+  }
   c["non"] = cfg.nightOn;
   c["nst"] = cfg.nightStart;
   c["nen"] = cfg.nightEnd;
@@ -1335,6 +1366,13 @@ void handleConfig() {
   cfg.timeSecs = constrain(server.arg("tsec").toInt(), 5, 300);
   cfg.wxSecs = constrain(server.arg("wsec").toInt(), 3, 120);
   cfg.citySecs = constrain(server.arg("csec").toInt(), 3, 120);
+  if (server.hasArg("cst")) cfg.clkStyle = constrain(server.arg("cst").toInt(), 0, CLK_STYLES - 1);
+  if (server.hasArg("cfn")) cfg.clkFont = constrain(server.arg("cfn").toInt(), 0, CLK_FONTS - 1);
+  if (server.hasArg("ccu")) cfg.clkCust = server.arg("ccu") == "1";
+  for (int i = 0; i < 3; i++) {
+    String cv = server.arg(i == 0 ? "cc1" : i == 1 ? "cc2" : "cc3");
+    if (cv.length() == 7 && cv[0] == '#') cfg.clkC[i] = (uint32_t)strtoul(cv.c_str() + 1, nullptr, 16) & 0xFFFFFF;
+  }
   if (server.hasArg("fsec")) cfg.fcSecs = constrain(server.arg("fsec").toInt(), 0, 120);
   cfg.nightOn = server.arg("non") == "1";
   cfg.nightStart = constrain(server.arg("nst").toInt(), 0, 1439);
@@ -2266,7 +2304,7 @@ int findPage(const Page *pg, int n, const Page &p) {
 bool pageDone(const Page &p, uint32_t now) {
   uint32_t el = now - pageSince;
   switch (p.t) {
-    case PG_TIME: return !engine.animating(tickNow) && el >= cfg.timeSecs * 1000UL;
+    case PG_TIME: return (cfg.clkStyle > 0 || !engine.animating(tickNow)) && el >= cfg.timeSecs * 1000UL;
     case PG_WX: return el >= cfg.wxSecs * 1000UL;
     case PG_CITY: return el >= cfg.citySecs * 1000UL;
     case PG_FC: return el >= cfg.fcSecs * 1000UL;

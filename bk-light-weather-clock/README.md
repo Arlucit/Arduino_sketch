@@ -20,6 +20,7 @@ Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegam
 
 - **Ora a blocchi Tetris**: cifre grandi fatte di pezzi veri che cadono e si impilano, colori casuali.
 - **Meteo animato** (Open-Meteo) per più città: la prima con ora grande + meteo, le altre con ora locale, icona animata, temperatura e umidità (sole, luna e stelle, nuvole, nebbia, pioggia, neve, temporale).
+- **7 stili di orologio** oltre al Tetris: digitali (grande, sette segmenti, con secondi, solo ore e minuti a tutto schermo) e analogici (classico, minimale, con data), con **4 caratteri** per le cifre e **colori personalizzabili**.
 - **Previsioni dei prossimi 4 giorni** della città principale, in una pagina a quattro angoli con giorno, icona animata, massima e minima. Parte dal giorno dopo quello della pagina meteo; si può spegnere.
 - **Orologio del pannello**: il pannello mostra l'ora con il suo orologio interno e continua a farlo anche se l'ESP32 viene spento; si può usare sempre o solo in una fascia oraria (per esempio di notte).
 - **Aggiornamenti dal browser**: la scheda controlla da sola se c'è una versione nuova e la installa con un tasto, senza cavo; si può anche caricare a mano un file `.bin`, anche di una versione precedente.
@@ -59,6 +60,22 @@ Pagina web di configurazione:
 
 Tutto si imposta dalla pagina web `http://bkclock.local` (o dall'IP che scorre sul pannello).
 
+### Stile dell'orologio
+
+Nelle *Impostazioni* il menu **Stile dell'orologio** cambia la pagina dell'ora (il Tetris resta il predefinito):
+
+![Stili dell'orologio](docs/stili-orologio.png)
+
+- **Carattere delle cifre**: Standard a blocchi, Sottile, Grassetto o Corsivo. Vale per gli stili digitali (grande, con secondi, tutto schermo); il sette segmenti e gli analogici hanno un disegno loro.
+- **Colori personalizzati**: con la casella accesa scegli tre colori. Il colore 1 è per le cifre e la lancetta delle ore, il 2 per i minuti e la data, il 3 per i secondi e la barra. Nello stile a tutto schermo le ore usano il colore 1 e i minuti il 2. Senza la casella restano i colori di partenza di ogni stile. I colori non valgono per il Tetris.
+- Il formato 12 o 24 ore e la lingua della data valgono anche per i nuovi stili. Quanto resta l'ora sul pannello si regola con **Sec. ora**.
+
+![Scheda stile dell'orologio](docs/scheda-stile-orologio.png)
+
+Altri caratteri e colori (a sinistra l'orologio digitale grande, a destra quello a tutto schermo):
+
+![Caratteri e colori](docs/caratteri-e-colori.png)
+
 ### Previsioni dei 4 giorni
 
 La pagina compare da sola dopo il meteo della città principale e mostra i 4 giorni **successivi a oggi** (sabato e domenica in arancione). Nelle *Impostazioni* il campo **Sec. previsioni 4 giorni** dice quanto resta: metti **0** per non mostrarla. Le temperature seguono l'unità scelta (°C o °F) e i giorni la lingua. Con più pannelli la pagina c'è solo nella disposizione 2×2.
@@ -91,6 +108,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
+| 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |
 | 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
 | 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
 | 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
