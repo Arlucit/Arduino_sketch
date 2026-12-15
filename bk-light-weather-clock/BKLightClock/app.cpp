@@ -9,6 +9,8 @@
 #include <Preferences.h>
 #include <FFat.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <Update.h>
 #include <ArduinoJson.h>
 #include <BLEDevice.h>
 #include <esp_bt.h>
@@ -25,6 +27,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
+#define FW_VER "1.1.0"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -33,6 +36,11 @@
 
 volatile uint32_t netActivity = 0;
 void traffic() { netActivity = millis(); }
+// Orologio del pannello: il pannello mostra l'ora da solo e continua anche se l'ESP32 si spegne
+uint8_t pcMode = 0;   // 0 = normale (Tetris e meteo), 1 = sempre orologio del pannello, 2 = solo in una fascia oraria
+uint8_t pcStyle = 7;  // stile dell'orologio del pannello
+uint8_t pcFrom = 22, pcTo = 7;
+volatile bool pcActive = false;
 void applyAp();
 
 // ===================== Tipi (tutti prima della prima funzione) =====================
@@ -222,6 +230,10 @@ void loadSettings() {
   cfg.fahrenheit = prefs.getBool("f", false);
   cfg.h12 = prefs.getBool("h12", false);
   cfg.brightness = prefs.getUChar("br", 150);
+  pcMode = constrain((int)prefs.getUChar("pcm", 0), 0, 2);
+  pcStyle = constrain((int)prefs.getUChar("pcs", 7), 1, 30);
+  pcFrom = constrain((int)prefs.getUChar("pcf", 22), 0, 23);
+  pcTo = constrain((int)prefs.getUChar("pct", 7), 0, 23);
   cfg.autoBright = false;
   cfg.apOn = prefs.getBool("ap2", false);
   cfg.timeSecs = prefs.getUShort("tsec", 20);
@@ -454,6 +466,125 @@ bool fetchCity(int i, const String &city, const String &cc) {
   }
   xSemaphoreGive(mtx);
   return true;
+}
+
+// ---- Aggiornamento automatico: la scheda controlla da sola se c'e' una versione nuova e la scarica ----
+#define UPD_BASE "https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/"
+String updNew = "";  // versione disponibile ("" = nessuna)
+String updBin = "";  // percorso del file del programma, relativo a UPD_BASE
+String updState = "";
+volatile int updPct = -1;
+volatile bool updGo = false, updCheckNow = true, updBusy = false;
+
+static int verNum(const String &v) {
+  int a = 0, b = 0, c = 0;
+  sscanf(v.c_str(), "%d.%d.%d", &a, &b, &c);
+  return a * 10000 + b * 100 + c;
+}
+
+static void updCheck() {
+  updState = "Controllo in corso...";
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(8000);
+  h.setTimeout(8000);
+  h.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!h.begin(c, String(UPD_BASE) + "version.json")) { updState = "Controllo non riuscito"; return; }
+  int code = h.GET();
+  String body = code == 200 ? h.getString() : String();
+  h.end();
+  if (code != 200) { updState = "Controllo non riuscito (" + String(code) + ")"; return; }
+  JsonDocument d;
+  if (deserializeJson(d, body) || !d["v"].is<const char *>() || !d["bin"].is<const char *>()) { updState = "Informazioni di versione non valide"; return; }
+  String v = d["v"].as<String>();
+  if (verNum(v) > verNum(FW_VER)) { updNew = v; updBin = d["bin"].as<String>(); updState = "Nuova versione " + v + " disponibile"; }
+  else { updNew = ""; updState = "Il firmware e' aggiornato"; }
+}
+
+static void updInstall() {
+  updBusy = true;
+  updPct = 0;
+  if (ESP.getFreeHeap() < 70000) { updState = "Memoria insufficiente, riprova tra poco"; updPct = -1; updBusy = false; return; }
+  updState = "Download in corso...";
+  uint8_t *buf = (uint8_t *)malloc(2048);
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(10000);
+  h.setTimeout(15000);
+  h.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  bool ok = false, started = false;
+  do {
+    if (!buf || !h.begin(c, String(UPD_BASE) + updBin)) { updState = "Download non riuscito"; break; }
+    int code = h.GET();
+    int total = h.getSize();
+    if (code != 200 || total < 200000 || total > 3000000) { updState = "Download non riuscito (" + String(code) + ")"; break; }
+    WiFiClient *st = h.getStreamPtr();
+    size_t got = 0, fill = 0;
+    uint32_t lastData = millis();
+    bool bad = false;
+    while (got < (size_t)total && !bad) {
+      size_t av = st->available();
+      if (!av) {
+        if (millis() - lastData > 20000 || !h.connected()) { bad = true; break; }
+        delay(5);
+        continue;
+      }
+      size_t room = 2048 - fill, want = total - got - fill;
+      if (want > room) want = room;
+      if (av > want) av = want;
+      int k = st->readBytes(buf + fill, av);
+      if (k <= 0) { bad = true; break; }
+      lastData = millis();
+      fill += k;
+      if (!started) {
+        if (fill < 64 && got + fill < (size_t)total) continue;
+        if (buf[0] != 0xE9 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) { updState = "File non valido"; bad = true; break; }
+        if (!Update.begin(total, U_FLASH)) { updState = "Spazio insufficiente"; bad = true; break; }
+        started = true;
+      }
+      if (Update.write(buf, fill) != fill) { bad = true; break; }
+      got += fill;
+      fill = 0;
+      updPct = got * 100 / total;
+    }
+    if (bad || !started || !Update.end(true)) {
+      if (started) Update.abort();
+      if (updState == "Download in corso...") updState = "Aggiornamento non riuscito: resta il programma di prima";
+      break;
+    }
+    ok = true;
+  } while (false);
+  h.end();
+  free(buf);
+  if (ok) {
+    updState = "Installato: la scheda si riavvia";
+    updPct = 100;
+    delay(1500);
+    ESP.restart();
+  }
+  updPct = -1;
+  updBusy = false;
+}
+
+void updTask(void *) {
+  uint32_t last = 0;
+  for (;;) {
+    vTaskDelay(2000 / portTICK_PERIOD_MS);
+    if (WiFi.status() != WL_CONNECTED) continue;
+    if (updGo) {
+      updGo = false;
+      if (updNew.length()) updInstall();
+      continue;
+    }
+    if (millis() > 60000 && (updCheckNow || millis() - last > 6UL * 3600 * 1000)) {
+      updCheckNow = false;
+      last = millis();
+      if (ESP.getFreeHeap() > 70000) updCheck();
+      else updState = "Controllo rinviato: poca memoria";
+    }
+  }
 }
 
 void weatherTask(void *) {
@@ -814,6 +945,25 @@ bool sendFrame(Panel &p, const uint32_t *src, int stride, uint8_t br) {
   return true;
 }
 
+// Mette il pannello in modalita' orologio: prima gli da' l'ora vera, poi sceglie lo stile
+// (comandi osservati sull'app originale: ora = 08 00 01 80 hh mm ss 00; orologio = 0B 00 06 01 stile 01 01 aa mm gg sett 00)
+void sendClockMode(Panel &p, int style, const struct tm &t) {
+  if (!p.wr || !p.client || !p.client->isConnected()) return;
+  uint8_t tm8[8] = {0x08, 0x00, 0x01, 0x80, (uint8_t)t.tm_hour, (uint8_t)t.tm_min, (uint8_t)t.tm_sec, 0x00};
+  p.ack = 0;
+  p.wr->writeValue(tm8, sizeof(tm8), false);
+  waitAck(p, 1, 1500);
+  uint8_t c[12] = {0x0B, 0x00, 0x06, 0x01, (uint8_t)style, 0x01, 0x01, (uint8_t)(t.tm_year % 100), (uint8_t)(t.tm_mon + 1), (uint8_t)t.tm_mday, (uint8_t)t.tm_wday, 0x00};
+  p.wr->writeValue(c, sizeof(c), false);
+  delay(250);
+}
+bool pcWanted(const struct tm &t) {
+  if (pcMode == 1) return true;
+  if (pcMode != 2) return false;
+  int h = t.tm_hour;
+  return pcFrom == pcTo ? false : (pcFrom < pcTo ? (h >= pcFrom && h < pcTo) : (h >= pcFrom || h < pcTo));
+}
+
 // Con piu' pannelli ognuno ha un suo compito che spedisce l'immagine: i collegamenti lavorano insieme
 static void panelTask(void *arg) {
   Panel *p = (Panel *)arg;
@@ -1050,10 +1200,31 @@ void paintBigPage(BigCv &g, const Page &p, uint32_t now, uint32_t el, const stru
     blitScaled(g, cvT, s * PW, 0, 1);
   }
 }
+void handlePClock() {
+  pcMode = constrain(server.arg("mode").toInt(), 0, 2);
+  pcStyle = constrain(server.arg("style").toInt(), 1, 30);
+  pcFrom = constrain(server.arg("from").toInt(), 0, 23);
+  pcTo = constrain(server.arg("to").toInt(), 0, 23);
+  prefs.putUChar("pcm", pcMode);
+  prefs.putUChar("pcs", pcStyle);
+  prefs.putUChar("pcf", pcFrom);
+  prefs.putUChar("pct", pcTo);
+  pcActive = false;  // forza il rinvio del comando
+  server.send(200, "application/json", "{\"ok\":true}");
+}
 void handleStatus() {
   traffic();
   JsonDocument d;
   d["panel"] = panelLabel();
+  d["pcm"] = pcMode;
+  d["pcs"] = pcStyle;
+  d["pcf"] = pcFrom;
+  d["pct"] = pcTo;
+  d["pcon"] = (bool)pcActive;
+  d["fw"] = FW_VER;
+  d["fwnew"] = updNew;
+  d["fwst"] = updState;
+  d["fwpct"] = (int)updPct;
   struct tm t;
   char tb[12] = "--:--:--";
   if (getLocal(t)) strftime(tb, sizeof(tb), "%H:%M:%S", &t);
@@ -1790,6 +1961,16 @@ void setupWeb() {
   server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
   server.on("/api/wifi/state", HTTP_GET, handleWifiState);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/pclock", HTTP_POST, handlePClock);
+  server.on("/api/upd/check", HTTP_POST, []() {
+    updCheckNow = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/upd/go", HTTP_POST, []() {
+    if (!updNew.length() || updBusy) { server.send(409, "text/plain", "Nessun aggiornamento da installare"); return; }
+    updGo = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/city/add", HTTP_POST, handleCityAdd);
   server.on("/api/city/del", HTTP_POST, handleCityDel);
@@ -2031,6 +2212,7 @@ void setup() {
   loopBeat = millis();
   xTaskCreatePinnedToCore(healthTask, "salute", 4096, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(weatherTask, "weather", 5120, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(updTask, "aggiorna", 10240, nullptr, 1, nullptr, 0);
   lastClockMs = millis();
   Serial.println("Pagina web: http://" + WiFi.localIP().toString() + "  http://" HOSTNAME ".local");
 }
@@ -2161,6 +2343,28 @@ void loop() {
     flip();
     delay(200);
     return;
+  }
+
+  {  // orologio del pannello: il pannello fa da solo, l'ESP32 non manda immagini
+    static uint32_t lastPc = 0;
+    static bool pcWas = false;
+    bool want = pcWanted(tmv);
+    if (want) {
+      if (!pcActive || millis() - lastPc > 60000) {
+        for (int i = 0; i < nPan; i++) if (panOk(i)) sendClockMode(P[i], pcStyle, tmv);
+        pcActive = true;
+        lastPc = millis();
+      }
+      pcWas = true;
+      delay(200);
+      return;
+    }
+    pcActive = false;
+    if (pcWas) {  // torna a Tetris e meteo: rimanda subito l'immagine
+      pcWas = false;
+      for (int i = 0; i < MAXP; i++) { P[i].lastWr = nullptr; P[i].last = 0; }
+      replayFlag = true;
+    }
   }
 
   Page pg[2 + MAXC + MAXM];
