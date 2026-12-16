@@ -8,7 +8,7 @@
 #include <string.h>
 #include <time.h>
 
-#define CLK_STYLES 8  // 0 Tetris (motore del firmware), 1 digitale grande, 2 sette segmenti, 3 con secondi, 4 analogico classico, 5 analogico minimale, 6 analogico piccolo + ora, 7 tutto schermo
+#define CLK_STYLES 9  // 0 Tetris (motore del firmware), 1 digitale grande, 2 sette segmenti, 3 con secondi, 4 analogico classico, 5 analogico minimale, 6 analogico piccolo + ora, 7 tutto schermo
 #define CLK_FONTS 4   // 0 standard (blocchi), 1 sottile, 2 grassetto, 3 corsivo
 
 static const char *K64_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+%.,!?:'/";
@@ -25,7 +25,7 @@ static const char *const K64_MON[5][12] = {{"GEN", "FEB", "MAR", "APR", "MAG", "
 
 static inline void clkDefaults(int style, uint32_t *c) {
   static const uint32_t D[CLK_STYLES][3] = {{0xFFFFFF, 0x32D0FF, 0xFF5A5A}, {0xFFFFFF, 0x32D0FF, 0xFF5A5A}, {0xFF2A1E, 0xFF8C28, 0xFF2A1E}, {0x5AE15A, 0xFFAA00, 0x8A8A99},
-                                            {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF5A5A}};
+                                            {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF3C3C}, {0xFFFFFF, 0x32D0FF, 0xFF5A5A}, {0x3CE6A0, 0xFFC832, 0xC850E6}};
   for (int i = 0; i < 3; i++) c[i] = D[style < 0 || style >= CLK_STYLES ? 1 : style][i];
 }
 static inline uint32_t dimc(uint32_t c, int num, int den) {

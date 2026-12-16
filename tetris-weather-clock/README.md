@@ -19,7 +19,10 @@ Orologio a blocchi Tetris per **ESP32 WROOM** e pannello **HUB75 64×32**, con m
 - **5 lingue** (italiano, English, español, français, Deutsch): si sceglie dal menu nel portale WiFi al primo avvio e si cambia in qualsiasi momento dalla pagina web. Cambiano i testi della pagina web, le condizioni meteo e i nomi delle città (arrivano nella lingua scelta)
 - **Riavvio dalla pagina web** (senza perdere il WiFi) e **hotspot di emergenza** `TetrisClock` (password `tetrisclock`, indirizzo `192.168.4.1`) attivabile dalla pagina; si accende da solo se il WiFi di casa manca per più di un minuto
 - Pagina web compressa e server HTTP a più connessioni, per risposte rapide; in alto mostra il tempo di risposta e la memoria libera
-- **7 stili di orologio in piu** (oltre al Tetris, che resta lo stile 0): cifre grandi, sette segmenti, con secondi, analogico, minimale, analogico piccolo, a tutto schermo. Si scelgono dalla pagina web con miniature e simulazione dal vivo, con 4 caratteri e colori personalizzabili
+- **8 stili di orologio in piu** (oltre al Tetris, che resta lo stile 0): cifre grandi, sette segmenti, con secondi, analogico, minimale, analogico piccolo, a tutto schermo e **Tetris meteo** (vedi sotto). Si scelgono dalla pagina web con miniature e simulazione dal vivo, con 4 caratteri e colori personalizzabili
+- **Tetris meteo (stile 8)**: ora a colori, **nome della città** in alto (scorre se è lungo), icona e temperatura attuali, **un blocco nuovo cade ogni secondo** su una pila che si riempie e si svuota da sola, e tre colonne con **oggi, domani e dopodomani** (nome del giorno nella lingua scelta, icona e temperatura). Si sceglie dalla pagina web con anteprima animata
+
+  ![Tetris meteo](docs/pannello-tetris-meteo.gif)
 - **Emoji e immagini** nei messaggi, anche GIF animate (tempo per fotogramma, scorrimento o fisso), con anteprima animata nella pagina web; i messaggi si possono modificare
 - **Sfondo** a colore con luminosita' indipendente
 - **Vista live** `http://tetrisclock.local/live`: il pannello animato su un monitor o sul telefono (schermo intero con un tocco; usa un po' di memoria finche' e' aperta)
@@ -166,6 +169,7 @@ Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Versione | Novita |
 |---|---|
+| 1.4.0 | Nuovo stile di orologio 8 «Tetris meteo»: blocchi che scendono ogni secondo, nome della città, meteo e previsioni di 3 giorni sul display, con anteprima animata nella pagina web. Aggiornabile via OTA dalla 1.3.0 |
 | 1.3.0 | Emoji, immagini e GIF animate nei messaggi, modifica e anteprima dei messaggi, colore di sfondo, vista live `/live`. Nuovo schema partizioni (app 1,5 MB, 896 KB per le immagini) |
 | 1.2.0 | 7 stili di orologio, aggiornamento OTA dal browser, Wi-Fi sul segnale migliore. Schema partizioni "Minimal SPIFFS" (con OTA) |
 | 1.1.0 | Versione precedente (aggiornabile solo via USB) |

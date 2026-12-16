@@ -44,6 +44,25 @@
     <p><b>Soluzione rapida:</b> avvia <code>avvia-installer.bat</code> (Windows) o <code>avvia-installer.command</code> (Mac) dalla cartella <code>web</code>: si apre questa pagina da <code>http://localhost:8000</code> e funziona.</p>
   </div>
 
+  <div class="card">
+    <h2>Novit&agrave; della versione 1.4.0</h2>
+    <p class="mut">Se hai gi&agrave; la 1.3.0, la pagina web del pannello (<code>http://tetrisclock.local</code>) ti propone l'aggiornamento con un clic: non serve il cavo.</p>
+    <ul>
+      <li><b>Nuovo stile &laquo;Tetris meteo&raquo;</b>: un blocco cade ogni secondo, c'&egrave; il <b>nome della citt&agrave;</b>, il meteo di adesso e le previsioni di oggi, domani e dopodomani con i nomi dei giorni nella tua lingua.</li>
+      <li><b>8 stili di orologio</b> oltre al Tetris: cifre grandi, sette segmenti, con secondi, analogici, minimale, a tutto schermo; colori e caratteri personalizzabili.</li>
+      <li><b>Messaggi con emoji, immagini e GIF animate</b>, modificabili e con anteprima animata nella pagina web.</li>
+      <li><b>Colore di sfondo</b> con luminosit&agrave; indipendente.</li>
+      <li><b>Vista live</b> del pannello su monitor o telefono: <code>http://tetrisclock.local/live</code>.</li>
+      <li><b>Aggiornamento dal browser (OTA)</b> e Wi-Fi pi&ugrave; stabile (si collega all'access point col segnale migliore).</li>
+      <li><b>5 lingue</b>, pi&ugrave; citt&agrave; con ora locale, previsioni a 3 giorni, luminosit&agrave; automatica e notturna, hotspot di emergenza.</li>
+    </ul>
+    <img src="../docs/pannello-tetris-meteo.gif" alt="Stile Tetris meteo" style="width:100%;margin-top:12px;border-radius:8px;image-rendering:pixelated;background:#000">
+    <details>
+      <summary>Prima installazione o salto dalla 1.1.0/1.2.0</summary>
+      <p class="mut">Dalla 1.3.0 la mappa della memoria &egrave; cambiata (pi&ugrave; spazio per le immagini): da una versione precedente la prima volta va fatta via USB con il pulsante qui sotto. Poi gli aggiornamenti sono via OTA. Usa un alimentatore 5 V dedicato da almeno 4 A: con la sola USB la scheda va in brownout.</p>
+    </details>
+  </div>
+
   <div class="card" id="installCard">
     <h2>1. Installa il firmware</h2>
     <p class="mut">Collega l'ESP32 al computer con un cavo USB <b>dati</b>, poi premi il pulsante.</p>
@@ -81,7 +100,7 @@
   <div class="card">
     <h2>3. Aggiungi citt&agrave; e messaggi</h2>
     <p>Quando il display ha scorso l'indirizzo IP, apri <code>http://tetrisclock.local</code> (o l'IP mostrato) dal telefono o dal PC sulla stessa rete.
-    Aggiungi una o pi&ugrave; citt&agrave; (la prima mostra ora grande e meteo, le altre meteo e ora locale insieme), crea messaggi scorrevoli, scegli &deg;C/&deg;F, formato 12/24 ore, luminosit&agrave; di giorno e di notte e le velocit&agrave;, poi premi <b>Salva</b>.</p>
+    Aggiungi una o pi&ugrave; citt&agrave; (la prima mostra ora grande e meteo, le altre meteo e ora locale insieme), scegli lo stile dell'orologio, crea messaggi scorrevoli con emoji e immagini, imposta lo sfondo, scegli &deg;C/&deg;F, formato 12/24 ore, luminosit&agrave; di giorno e di notte e le velocit&agrave;, poi premi <b>Salva</b>.</p>
     <p class="mut">Il fuso orario e l'ora legale seguono la citt&agrave; scelta. L'ora si sincronizza da internet (NTP).</p>
   </div>
 

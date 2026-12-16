@@ -32,6 +32,7 @@
 #include "TetrisEngine.h"
 #include "TextUtil.h"
 #include "clock64.h"
+#include "clockwx.h"
 #include "LiveUI.h"
 #include "FastServer.h"
 #include "WebUI.h"
@@ -59,7 +60,7 @@
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.3.0"
+#define FW_VER "1.4.0"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -90,7 +91,7 @@ struct Settings {
   uint8_t nightBr = 15;           // luminosita' di notte
   uint8_t lang = 0;               // 0 it, 1 en, 2 es, 3 fr, 4 de
   bool apOn = false;              // hotspot di sicurezza (spento di default)
-  uint8_t clkStyle = 0;           // stile dell'orologio: 0 Tetris, 1..7 alternativi
+  uint8_t clkStyle = 0;           // stile dell'orologio: 0 Tetris, 1..8 alternativi
   uint8_t clkFont = 0;            // carattere delle cifre (stili digitali)
   bool clkCust = false;           // colori personalizzati
   uint32_t clkC[3] = {0xFFFFFF, 0x32D0FF, 0xFF5A5A};
@@ -817,6 +818,21 @@ void paintClockAlt(bool colon, bool pm, const struct tm &tmv) {
   else clkDefaults(cfg.clkStyle, pal);
   if (!clkBuf) clkBuf = (Cv64 *)malloc(sizeof(Cv64));
   if (!clkBuf) return;
+  if (cfg.clkStyle == 8) {  // Tetris meteo: blocchi che cadono, meteo e previsioni
+    static WxStack wst;
+    WxIn wi;
+    Weather w;
+    if (getWx(0, w)) {
+      float f = cfg.fahrenheit ? 9.0f / 5.0f : 1.0f, o = cfg.fahrenheit ? 32.0f : 0.0f;
+      wi.valid = true;
+      wi.temp = (int)lroundf(w.temp * f + o);
+      wi.code = w.code;
+      strlcpy(wi.name, w.name, sizeof(wi.name));
+      wi.haveFc = w.haveFc;
+      for (int k = 0; k < 2; k++) { wi.fx[k] = (int)lroundf(w.fcMax[k + 1] * f + o); wi.fk[k] = w.fcCode[k + 1]; }
+    }
+    paintClockWx(*clkBuf, wi, wst, colon, cfg.h12, tmv, cfg.lang, cfg.clkFont, pal, millis());
+  } else
   paintClock64(*clkBuf, cfg.clkStyle, colon, cfg.h12, tmv, cfg.lang, cfg.clkFont, pal);
   for (int y = 0; y < PANEL_H; y++)
     for (int x = 0; x < PANEL_W; x++) put(x, y, rgb24(clkBuf->px[y * W64 + x]));
@@ -1542,6 +1558,13 @@ void handleStatus() {
     o["place"] = place;
     o["ok"] = w.valid;
     o["temp"] = w.temp;
+    if (i == 0 && w.valid) {  // per l'anteprima dello stile 8 nella pagina web
+      o["wn"] = w.name;
+      o["wk"] = w.code;
+      o["wf"] = w.haveFc;
+      JsonArray fx = o["fx"].to<JsonArray>(), fk = o["fk"].to<JsonArray>();
+      for (int k = 1; k < 3; k++) { fx.add((int)w.fcMax[k]); fk.add((int)w.fcCode[k]); }
+    }
     o["hum"] = w.hum;
     o["code"] = w.code;
     o["err"] = w.err;
@@ -2492,7 +2515,10 @@ void loop() {
     bool colon = ((now / 500) & 1) == 0;
     bool tickChanged = tickNow != lastDrawTick;
     static int lastSec = -1;
-    bool secChanged = cfg.clkStyle > 0 && tmv.tm_sec != lastSec;  // stili alternativi: si ridisegna ogni secondo
+    static uint32_t lastFast = 0;
+    bool fast = cfg.clkStyle == 8 && now - lastFast >= 60;  // stile 8: animazione dei blocchi
+    if (fast) lastFast = now;
+    bool secChanged = (cfg.clkStyle > 0 && tmv.tm_sec != lastSec) || fast;  // stili alternativi: si ridisegna ogni secondo
     lastSec = tmv.tm_sec;
     if (needDraw || secChanged || colon != lastColon || (cfg.clkStyle == 0 && (animating || wasAnim) && tickChanged)) {
       paintTime(colon, tmv.tm_hour >= 12);
