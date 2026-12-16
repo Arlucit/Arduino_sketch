@@ -21,6 +21,7 @@
 #include <Preferences.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+#include <Update.h>
 #include <ArduinoJson.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <Adafruit_GFX.h>
@@ -29,6 +30,7 @@
 #include <vector>
 #include "TetrisEngine.h"
 #include "TextUtil.h"
+#include "clock64.h"
 #include "FastServer.h"
 #include "WebUI.h"
 
@@ -55,6 +57,7 @@
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
+#define FW_VER "1.2.0"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -85,6 +88,10 @@ struct Settings {
   uint8_t nightBr = 15;           // luminosita' di notte
   uint8_t lang = 0;               // 0 it, 1 en, 2 es, 3 fr, 4 de
   bool apOn = false;              // hotspot di sicurezza (spento di default)
+  uint8_t clkStyle = 0;           // stile dell'orologio: 0 Tetris, 1..7 alternativi
+  uint8_t clkFont = 0;            // carattere delle cifre (stili digitali)
+  bool clkCust = false;           // colori personalizzati
+  uint32_t clkC[3] = {0xFFFFFF, 0x32D0FF, 0xFF5A5A};
 };
 
 struct CityCfg {
@@ -291,6 +298,12 @@ void loadSettings() {
   cfg.nightBr = constrain(prefs.getUChar("nbr", 15), 1, 255);
   langKnown = prefs.isKey("lang");
   cfg.lang = constrain(prefs.getUChar("lang", 0), 0, LANG_N - 1);
+  cfg.clkStyle = constrain(prefs.getUChar("cst", 0), 0, CLK_STYLES - 1);
+  cfg.clkFont = constrain(prefs.getUChar("cfn", 0), 0, CLK_FONTS - 1);
+  cfg.clkCust = prefs.getBool("ccu", false);
+  cfg.clkC[0] = prefs.getUInt("cc1", 0xFFFFFF);
+  cfg.clkC[1] = prefs.getUInt("cc2", 0x32D0FF);
+  cfg.clkC[2] = prefs.getUInt("cc3", 0xFF5A5A);
 
   nCity = 0;
   String cj = prefs.getString("cities", "");
@@ -349,6 +362,12 @@ void saveSettings() {
   prefs.putUShort("nen", cfg.nightEnd);
   prefs.putUChar("nbr", cfg.nightBr);
   prefs.putUChar("lang", cfg.lang);
+  prefs.putUChar("cst", cfg.clkStyle);
+  prefs.putUChar("cfn", cfg.clkFont);
+  prefs.putBool("ccu", cfg.clkCust);
+  prefs.putUInt("cc1", cfg.clkC[0]);
+  prefs.putUInt("cc2", cfg.clkC[1]);
+  prefs.putUInt("cc3", cfg.clkC[2]);
 }
 
 // ===================== Meteo (task su core 0) =====================
@@ -360,10 +379,129 @@ bool httpsGet(const String &url, String &body) {
   http.setConnectTimeout(8000);
   http.setTimeout(8000);
   if (!http.begin(client, url)) return false;
+  uint32_t t0 = millis();
   int code = http.GET();
   if (code == HTTP_CODE_OK) body = http.getString();
+  else Serial.printf("[HTTP] errore %d dopo %u ms, RAM %u blocco %u\n", code, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   http.end();
   return code == HTTP_CODE_OK;
+}
+
+// ---- Aggiornamento automatico: la scheda controlla da sola se c'e' una versione nuova e la scarica ----
+#define UPD_BASE "https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/"
+String updNew = "";  // versione disponibile ("" = nessuna)
+String updBin = "";  // percorso del file del programma, relativo a UPD_BASE
+String updState = "";
+volatile int updPct = -1;
+volatile bool updGo = false, updCheckNow = true, updBusy = false;
+
+static int verNum(const String &v) {
+  int a = 0, b = 0, c = 0;
+  sscanf(v.c_str(), "%d.%d.%d", &a, &b, &c);
+  return a * 10000 + b * 100 + c;
+}
+
+static void updCheck() {
+  updState = "Controllo in corso...";
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(8000);
+  h.setTimeout(8000);
+  h.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!h.begin(c, String(UPD_BASE) + "version.json")) { updState = "Controllo non riuscito"; return; }
+  int code = h.GET();
+  String body = code == 200 ? h.getString() : String();
+  h.end();
+  if (code != 200) { updState = "Controllo non riuscito (" + String(code) + ")"; return; }
+  JsonDocument d;
+  if (deserializeJson(d, body) || !d["v"].is<const char *>() || !d["bin"].is<const char *>()) { updState = "Informazioni di versione non valide"; return; }
+  String v = d["v"].as<String>();
+  if (verNum(v) > verNum(FW_VER)) { updNew = v; updBin = d["bin"].as<String>(); updState = "Nuova versione " + v + " disponibile"; }
+  else { updNew = ""; updState = "Il firmware e' aggiornato"; }
+}
+
+static void updInstall() {
+  updBusy = true;
+  updPct = 0;
+  if (ESP.getFreeHeap() < 45000) { updState = "Memoria insufficiente, riprova tra poco"; updPct = -1; updBusy = false; return; }
+  updState = "Download in corso...";
+  uint8_t *buf = (uint8_t *)malloc(2048);
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(10000);
+  h.setTimeout(15000);
+  h.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  bool ok = false, started = false;
+  do {
+    if (!buf || !h.begin(c, String(UPD_BASE) + updBin)) { updState = "Download non riuscito"; break; }
+    int code = h.GET();
+    int total = h.getSize();
+    if (code != 200 || total < 200000 || total > 3000000) { updState = "Download non riuscito (" + String(code) + ")"; break; }
+    WiFiClient *st = h.getStreamPtr();
+    size_t got = 0, fill = 0;
+    uint32_t lastData = millis();
+    bool bad = false;
+    while (got < (size_t)total && !bad) {
+      size_t av = st->available();
+      if (!av) {
+        if (millis() - lastData > 20000 || !h.connected()) { bad = true; break; }
+        delay(5);
+        continue;
+      }
+      size_t room = 2048 - fill, want = total - got - fill;
+      if (want > room) want = room;
+      if (av > want) av = want;
+      int k = st->readBytes(buf + fill, av);
+      if (k <= 0) { bad = true; break; }
+      lastData = millis();
+      fill += k;
+      if (!started) {
+        if (fill < 64 && got + fill < (size_t)total) continue;
+        if (buf[0] != 0xE9 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) { updState = "File non valido"; bad = true; break; }
+        if (!Update.begin(total, U_FLASH)) { updState = "Spazio insufficiente"; bad = true; break; }
+        started = true;
+      }
+      if (Update.write(buf, fill) != fill) { bad = true; break; }
+      got += fill;
+      fill = 0;
+      updPct = got * 100 / total;
+    }
+    if (bad || !started || !Update.end(true)) {
+      if (started) Update.abort();
+      if (updState == "Download in corso...") updState = "Aggiornamento non riuscito: resta il programma di prima";
+      break;
+    }
+    ok = true;
+  } while (false);
+  h.end();
+  free(buf);
+  if (ok) {
+    updState = "Installato: la scheda si riavvia";
+    updPct = 100;
+    delay(1500);
+    ESP.restart();
+  }
+  updPct = -1;
+  updBusy = false;
+}
+
+// Un passo dell'aggiornamento: gira nello stesso task del meteo, cosi' non ci sono mai due connessioni HTTPS insieme
+static void updStep() {
+  static uint32_t last = 0;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (updGo) {
+    updGo = false;
+    if (updNew.length()) updInstall();
+    return;
+  }
+  if (millis() > 90000 && (updCheckNow || millis() - last > 6UL * 3600 * 1000)) {
+    updCheckNow = false;
+    last = millis();
+    if (ESP.getFreeHeap() > 60000) updCheck();
+    else updState = "Controllo rinviato: poca memoria";
+  }
 }
 
 // Memoria delle coordinate gia' trovate (evita di richiedere ogni volta la geocodifica)
@@ -506,6 +644,7 @@ void weatherTask(void *) {
       }
       nextDue = millis() + (allOk ? WEATHER_REFRESH_MS : 60000UL);
     }
+    updStep();
     vTaskDelay(pdMS_TO_TICKS(500));
   }
 }
@@ -625,7 +764,28 @@ void computeDigits(const struct tm &t, int d[4]) {
   d[3] = t.tm_min % 10;
 }
 
+// Stili alternativi: si disegna in un buffer di colori e poi si copia sul pannello
+static Cv64 *clkBuf = nullptr;  // 8 KB: si crea solo se si usa uno stile alternativo
+void paintClockAlt(bool colon, bool pm, const struct tm &tmv) {
+  uint32_t pal[3];
+  if (cfg.clkCust) memcpy(pal, cfg.clkC, sizeof(pal));
+  else clkDefaults(cfg.clkStyle, pal);
+  if (!clkBuf) clkBuf = (Cv64 *)malloc(sizeof(Cv64));
+  if (!clkBuf) return;
+  paintClock64(*clkBuf, cfg.clkStyle, colon, cfg.h12, tmv, cfg.lang, cfg.clkFont, pal);
+  for (int y = 0; y < PANEL_H; y++)
+    for (int x = 0; x < PANEL_W; x++) put(x, y, rgb24(clkBuf->px[y * W64 + x]));
+  if (cfg.h12 && pm) g->fillRect(31, 28, 2, 2, RGB(0, 225, 255));
+}
+
 void paintTime(bool colon, bool pm) {
+  if (cfg.clkStyle > 0) {
+    struct tm tv;
+    if (getLocal(tv)) {
+      paintClockAlt(colon, pm, tv);
+      return;
+    }
+  }
   g->fillScreen(0);
   engine.render(tickNow, SLOT_X, [](int x, int y, int k) { drawCell(x, y, k); });
   if (colon) {
@@ -1126,6 +1286,10 @@ void handleStatus() {
   d["ip"] = WiFi.localIP().toString();
   d["heap"] = ESP.getFreeHeap() / 1024;
   d["up"] = (uint32_t)(millis() / 1000);
+  d["fw"] = FW_VER;
+  d["fwnew"] = updNew;
+  d["fwst"] = updState;
+  d["fwpct"] = (int)updPct;
   d["ssid"] = WiFi.SSID();
   d["rssi"] = WiFi.RSSI();
   d["time"] = tb;
@@ -1177,6 +1341,14 @@ void handleStatus() {
   c["nen"] = cfg.nightEnd;
   c["nbr"] = cfg.nightBr;
   c["lang"] = cfg.lang;
+  c["cst"] = cfg.clkStyle;
+  c["cfn"] = cfg.clkFont;
+  c["ccu"] = cfg.clkCust;
+  for (int i = 0; i < 3; i++) {
+    char hx[10];
+    snprintf(hx, sizeof(hx), "#%06X", (unsigned)(cfg.clkC[i] & 0xFFFFFF));
+    c[i == 0 ? "cc1" : i == 1 ? "cc2" : "cc3"] = hx;
+  }
   xSemaphoreGive(mtx);
   String out;
   serializeJson(d, out);
@@ -1204,6 +1376,16 @@ void handleConfig() {
   cfg.nightStart = constrain(server.arg("nst").toInt(), 0, 1439);
   cfg.nightEnd = constrain(server.arg("nen").toInt(), 0, 1439);
   cfg.nightBr = constrain(server.arg("nbr").toInt(), 1, 255);
+  if (server.hasArg("cst")) {
+    cfg.clkStyle = constrain(server.arg("cst").toInt(), 0, CLK_STYLES - 1);
+    cfg.clkFont = constrain(server.arg("cfn").toInt(), 0, CLK_FONTS - 1);
+    cfg.clkCust = server.arg("ccu") == "1";
+    const char *kn[3] = {"cc1", "cc2", "cc3"};
+    for (int i = 0; i < 3; i++) {
+      String v = server.arg(kn[i]);
+      if (v.length() == 7 && v[0] == '#') cfg.clkC[i] = strtoul(v.c_str() + 1, nullptr, 16) & 0xFFFFFF;
+    }
+  }
   if (server.hasArg("lang")) {
     uint8_t nl = constrain(server.arg("lang").toInt(), 0, LANG_N - 1);
     if (nl != cfg.lang) {
@@ -1462,6 +1644,15 @@ void setupWeb() {
   server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
   server.on("/api/wifi/state", HTTP_GET, handleWifiState);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/upd/check", HTTP_POST, []() {
+    updCheckNow = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/upd/go", HTTP_POST, []() {
+    if (!updNew.length() || updBusy) { server.send(409, "text/plain", "Nessun aggiornamento da installare"); return; }
+    updGo = true;
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/city/add", HTTP_POST, handleCityAdd);
   server.on("/api/city/del", HTTP_POST, handleCityDel);
@@ -1512,6 +1703,7 @@ void setupDisplay() {
 
 void setup() {
   Serial.begin(9600);
+  Serial.printf("Avvio v" FW_VER ", causa reset %d, RAM libera %u\n", (int)esp_reset_reason(), (unsigned)ESP.getFreeHeap());
   mtx = xSemaphoreCreateMutex();
   setenv("TZ", DEFAULT_TZ, 1);
   tzset();
@@ -1522,6 +1714,8 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // sceglie l'access point col segnale migliore, non il primo trovato
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFiManager wm;
   // Scelta della lingua nel portale: un menu a tendina che riempie un campo nascosto
   static char langHtml[700];
@@ -1700,6 +1894,14 @@ void blitSlide(int off) {
 }
 
 void loop() {
+  {
+    static uint32_t lastLog = 0;
+    if (millis() - lastLog > 30000) {
+      lastLog = millis();
+      Serial.printf("RAM libera %u (minima %u, blocco %u) wifi=%d\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
+                    (unsigned)ESP.getMaxAllocHeap(), (int)WiFi.status());
+    }
+  }
   if (apDirty) {
     apDirty = false;
     applyAp();
@@ -1803,7 +2005,10 @@ void loop() {
     static bool wasAnim = false, lastColon = false;
     bool colon = ((now / 500) & 1) == 0;
     bool tickChanged = tickNow != lastDrawTick;
-    if (needDraw || colon != lastColon || ((animating || wasAnim) && tickChanged)) {
+    static int lastSec = -1;
+    bool secChanged = cfg.clkStyle > 0 && tmv.tm_sec != lastSec;  // stili alternativi: si ridisegna ogni secondo
+    lastSec = tmv.tm_sec;
+    if (needDraw || secChanged || colon != lastColon || (cfg.clkStyle == 0 && (animating || wasAnim) && tickChanged)) {
       paintTime(colon, tmv.tm_hour >= 12);
       flip();
       lastDrawTick = tickNow;

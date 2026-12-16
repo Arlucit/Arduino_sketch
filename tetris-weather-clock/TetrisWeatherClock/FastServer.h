@@ -4,6 +4,7 @@
 #pragma once
 #include <Arduino.h>
 #include <esp_http_server.h>
+#include <Update.h>
 #include <lwip/sockets.h>
 #include <functional>
 #include <vector>
@@ -120,6 +121,45 @@ class FastServer {
     return false;
   }
 
+  void doOta() {
+    size_t total = req->content_len;
+    if (total < 200000 || total > 3000000) { send(400, "text/plain", "File non valido: serve TetrisWeatherClock.ino.bin"); return; }
+    uint8_t *buf = (uint8_t *)malloc(2048);
+    if (!buf) { send(500, "text/plain", "Memoria insufficiente"); return; }
+    size_t got = 0, fill = 0;
+    int idle = 0;
+    bool ok = true, started = false;
+    while (got < total && ok) {
+      int k = httpd_req_recv(req, (char *)buf + fill, (total - got > 2048 - fill ? 2048 - fill : total - got));
+      if (k == HTTPD_SOCK_ERR_TIMEOUT) { if (++idle > 10) ok = false; continue; }
+      if (k <= 0) { ok = false; break; }
+      idle = 0;
+      fill += k;
+      if (!started) {
+        if (fill < 64 && got + fill < total) continue;
+        // un'immagine di programma contiene la firma 0xABCD5432 a offset 32: scarta file unione/bootloader
+        if (buf[0] != 0xE9 || buf[32] != 0x32 || buf[33] != 0x54 || buf[34] != 0xCD || buf[35] != 0xAB) {
+          free(buf);
+          send(400, "text/plain", "Non e' il file del programma: usa TetrisWeatherClock.ino.bin (non il bootloader ne' l'immagine unita)");
+          return;
+        }
+        if (!Update.begin(total, U_FLASH)) { free(buf); send(500, "text/plain", "Spazio insufficiente"); return; }
+        started = true;
+      }
+      if (Update.write(buf, fill) != fill) { ok = false; break; }
+      got += fill;
+      fill = 0;
+    }
+    free(buf);
+    if (!ok || !started || !Update.end(true)) {
+      if (started) Update.abort();
+      send(500, "text/plain", "Aggiornamento non riuscito: la scheda resta con il programma di prima");
+      return;
+    }
+    send(200, "application/json", "{\"ok\":true}");
+    xTaskCreate([](void *) { vTaskDelay(1500 / portTICK_PERIOD_MS); ESP.restart(); }, "otaR", 2048, nullptr, 1, nullptr);
+  }
+
   static esp_err_t dispatch(httpd_req_t *r) {
     FastServer *s = (FastServer *)r->user_ctx;
     s->req = r;
@@ -130,6 +170,12 @@ class FastServer {
     if (q >= 0) {
       s->params = path.substring(q + 1);
       path = path.substring(0, q);
+    }
+    // aggiornamento del firmware via Wi-Fi: il file .bin arriva a pezzi direttamente in flash
+    if (r->method == HTTP_POST && path == "/api/ota") {
+      s->doOta();
+      s->req = nullptr;
+      return ESP_OK;
     }
     // corpo (POST, form urlencoded), massimo 2 KB
     if (r->method == HTTP_POST && r->content_len > 0) {

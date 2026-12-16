@@ -19,6 +19,9 @@ Orologio a blocchi Tetris per **ESP32 WROOM** e pannello **HUB75 64×32**, con m
 - **5 lingue** (italiano, English, español, français, Deutsch): si sceglie dal menu nel portale WiFi al primo avvio e si cambia in qualsiasi momento dalla pagina web. Cambiano i testi della pagina web, le condizioni meteo e i nomi delle città (arrivano nella lingua scelta)
 - **Riavvio dalla pagina web** (senza perdere il WiFi) e **hotspot di emergenza** `TetrisClock` (password `tetrisclock`, indirizzo `192.168.4.1`) attivabile dalla pagina; si accende da solo se il WiFi di casa manca per più di un minuto
 - Pagina web compressa e server HTTP a più connessioni, per risposte rapide; in alto mostra il tempo di risposta e la memoria libera
+- **7 stili di orologio in piu** (oltre al Tetris, che resta lo stile 0): cifre grandi, sette segmenti, con secondi, analogico, minimale, analogico piccolo, a tutto schermo. Si scelgono dalla pagina web con miniature e simulazione dal vivo, con 4 caratteri e colori personalizzabili
+- **Aggiornamento dal browser (OTA)**: la pagina web controlla da sola su GitHub se c'e una versione nuova e la installa con un clic; si puo anche caricare un `.bin` a mano
+- **Wi-Fi piu stabile**: si collega all'access point col segnale migliore
 - Installazione da browser con un clic (ESP Web Tools)
 
 ## Come appare
@@ -153,3 +156,14 @@ Dalla pagina `http://tetrisclock.local`, scheda «Rete WiFi». Se la nuova rete 
 - In formato 12 ore l'ora resta nelle stesse posizioni (quando l'ora ha una sola cifra, la prima resta vuota) e un piccolo puntino ciano in basso indica il PM.
 - Il meteo arriva da [Open-Meteo](https://open-meteo.com/) (nessuna chiave API): sono i dati della città, non di un sensore locale.
 - Le richieste HTTPS non verificano il certificato (`setInsecure()`): vanno bene per dati meteo pubblici.
+
+## Versioni
+
+Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
+
+| Versione | Novita |
+|---|---|
+| 1.2.0 | 7 stili di orologio, aggiornamento OTA dal browser, Wi-Fi sul segnale migliore. Schema partizioni "Minimal SPIFFS" (con OTA) |
+| 1.1.0 | Versione precedente (aggiornabile solo via USB) |
+
+**Nota:** dalla 1.2.0 serve lo schema partizioni *Minimal SPIFFS (1.9MB APP with OTA)*. Il primo passaggio dalla 1.1.0 va fatto via USB con la pagina di installazione. Alimenta il pannello con un alimentatore 5 V dedicato (almeno 4 A): con la sola USB la scheda va in brownout.

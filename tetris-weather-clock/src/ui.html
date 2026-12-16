@@ -28,6 +28,11 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
 .big{font-weight:700}
 .err{color:#ff7b7b}.ok{color:#6fdc8c}
 .msgs{min-height:20px;margin-top:10px;font-size:14px}
+.cktiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.ckt{cursor:pointer;border:2px solid transparent;border-radius:10px;padding:4px;text-align:center;background:#0e1117}
+.ckt.on{border-color:#4da3ff}
+.ckt canvas{width:100%;height:auto;border-radius:6px;background:#000;display:block}
+.ckt span{display:block;font-size:11px;line-height:1.2;margin-top:4px;color:#aab}
 </style></head><body>
 <h1>&#9632; Tetris Clock</h1>
 
@@ -68,6 +73,20 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
     <div><label for="units" data-i="units"></label><select id="units"><option value="C">&deg;C</option><option value="F">&deg;F</option></select></div>
     <div><label for="fmt" data-i="fmt"></label><select id="fmt"><option value="24" data-i="h24"></option><option value="12" data-i="h12"></option></select></div>
   </div>
+  <label for="cst" data-i="s_clk"></label>
+  <select id="cst"><option value="0" data-i="ck0"></option><option value="1" data-i="ck1"></option><option value="2" data-i="ck2"></option><option value="3" data-i="ck3"></option><option value="4" data-i="ck4"></option><option value="5" data-i="ck5"></option><option value="6" data-i="ck6"></option><option value="7" data-i="ck7"></option></select>
+  <div id="cktiles" class="cktiles"></div>
+  <label for="cfn" data-i="s_cfn"></label>
+  <select id="cfn"><option value="0" data-i="cf0"></option><option value="1" data-i="cf1"></option><option value="2" data-i="cf2"></option><option value="3" data-i="cf3"></option></select>
+  <div class="chk"><input id="ccu" type="checkbox"><label for="ccu" style="margin:0" data-i="s_ccu"></label></div>
+  <div class="row3" id="ccbox" style="display:none">
+    <div><label for="cc1" data-i="s_cc1"></label><input id="cc1" type="color" value="#ffffff"></div>
+    <div><label for="cc2" data-i="s_cc2"></label><input id="cc2" type="color" value="#32d0ff"></div>
+    <div><label for="cc3" data-i="s_cc3"></label><input id="cc3" type="color" value="#ff5a5a"></div>
+  </div>
+  <div class="mut" data-i="s_cnote"></div>
+  <div class="mut" style="margin-top:12px" data-i="s_ckprev"></div>
+  <canvas id="ckpv" width="384" height="192" style="margin-top:6px;border-radius:8px;background:#000;width:100%;height:auto"></canvas>
   <label for="br" data-i="br_day"></label>
   <input id="br" type="range" min="5" max="255">
   <div class="chk"><input id="auto" type="checkbox"><label for="auto" style="margin:0" data-i="auto"></label></div>
@@ -99,6 +118,19 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
   <button type="button" class="sec" id="wr" data-i="wifi_reset"></button>
   <div class="msgs" id="msg"></div>
 </form>
+
+<div class="card">
+  <h2 data-i="fw_t"></h2>
+  <div class="mut"><span data-i="fw_ver"></span>: <b id="fwv">--</b>. <span data-i="fw_info"></span></div>
+  <div class="mut" id="fwst">--</div>
+  <button type="button" id="fwgo" style="display:none"></button>
+  <button type="button" id="fwchk" data-i="fw_chk"></button>
+  <details style="margin-top:10px"><summary class="mut" data-i="fw_own"></summary>
+  <div class="mut"><span data-i="fw_file"></span> <code>TetrisWeatherClock.ino.bin</code></div>
+  <input type="file" id="fwfile" accept=".bin">
+  <button type="button" id="fwbtn" data-i="fw_btn"></button></details>
+  <div class="msgs" id="fwmsg"></div>
+</div>
 
 <div class="card" id="wf">
   <h2 data-i="t_wifi"></h2>
@@ -217,9 +249,45 @@ s_nomsg:["s_nomsg","No such message","El mensaje no existe","Message inexistant"
 s_noprint:["s_noprint","The message has no displayable characters","El mensaje no tiene caracteres visibles","Le message n'a pas de caractères affichables","Die Nachricht enthält keine darstellbaren Zeichen"],
 s_ssid:["s_ssid","Invalid network name","Nombre de red no válido","Nom de réseau invalide","Ungültiger Netzname"],
 s_wpass:["s_wpass","The password must be 8 to 63 characters","La contraseña debe tener de 8 a 63 caracteres","Le mot de passe doit faire de 8 à 63 caractères","Das Passwort braucht 8 bis 63 Zeichen"],
+s_clk:["Stile dell'orologio","Clock style","Estilo del reloj","Style de l'horloge","Uhrenstil"],
+s_cfn:["Carattere delle cifre (stili digitali)","Digit font (digital styles)","Fuente de las cifras (estilos digitales)","Police des chiffres (styles numériques)","Ziffernschrift (digitale Stile)"],
+s_ccu:["Colori personalizzati","Custom colours","Colores personalizados","Couleurs personnalisées","Eigene Farben"],
+s_cc1:["Colore 1 (cifre, lancetta ore)","Colour 1 (digits, hour hand)","Color 1 (cifras, horaria)","Couleur 1 (chiffres, aiguille heures)","Farbe 1 (Ziffern, Stundenzeiger)"],
+s_cc2:["Colore 2 (minuti, data)","Colour 2 (minutes, date)","Color 2 (minutos, fecha)","Couleur 2 (minutes, date)","Farbe 2 (Minuten, Datum)"],
+s_cc3:["Colore 3 (secondi, barra)","Colour 3 (seconds, bar)","Color 3 (segundos, barra)","Couleur 3 (secondes, barre)","Farbe 3 (Sekunden, Balken)"],
+s_cnote:["Il carattere vale per gli stili digitali; i colori non valgono per il Tetris.","The font applies to digital styles; colours do not apply to Tetris.","La fuente vale para los estilos digitales; los colores no valen para Tetris.","La police vaut pour les styles numériques ; les couleurs ne valent pas pour Tetris.","Die Schrift gilt für digitale Stile; die Farben gelten nicht für Tetris."],
+s_ckprev:["Simulazione dell'orologio con l'ora di questo dispositivo (il Tetris reale è animato, qui è un disegno fisso)","Clock simulation using this device's time (the real Tetris is animated, here it is a still drawing)","Simulación del reloj con la hora de este dispositivo (el Tetris real es animado, aquí es un dibujo fijo)","Simulation de l'horloge avec l'heure de cet appareil (le vrai Tetris est animé, ici c'est un dessin fixe)","Simulation der Uhr mit der Zeit dieses Geräts (das echte Tetris ist animiert, hier ein Standbild)"],
+ck0:["Tetris a blocchi","Tetris blocks","Tetris de bloques","Tetris à blocs","Tetris-Blöcke"],
+ck1:["Digitale grande","Big digital","Digital grande","Numérique grand","Große Digitalanzeige"],
+ck2:["Sette segmenti (rosso)","Seven segments (red)","Siete segmentos (rojo)","Sept segments (rouge)","Sieben Segmente (rot)"],
+ck3:["Digitale con secondi","Digital with seconds","Digital con segundos","Numérique avec secondes","Digital mit Sekunden"],
+ck4:["Analogico classico","Classic analog","Analógico clásico","Analogique classique","Analog klassisch"],
+ck5:["Analogico minimale","Minimal analog","Analógico minimalista","Analogique minimal","Analog minimal"],
+ck7:["Solo ore e minuti, tutto schermo","Hours and minutes, full screen","Solo horas y minutos, pantalla completa","Heures et minutes, plein écran","Nur Stunden und Minuten, Vollbild"],
+cf0:["Standard a blocchi","Standard blocks","Estándar de bloques","Standard à blocs","Standard-Blöcke"],
+cf1:["Sottile","Thin","Fino","Fin","Dünn"],
+cf2:["Grassetto","Bold","Negrita","Gras","Fett"],
+cf3:["Corsivo","Italic","Cursiva","Italique","Kursiv"],
+ck6:["Analogico piccolo + ora","Small analog + time","Analógico pequeño + hora","Petit analogique + heure","Kleine Analoguhr + Zeit"],
+fw_t:["Aggiornamento firmware","Firmware update","Actualización del firmware","Mise à jour du firmware","Firmware-Update"],
+fw_ver:["Versione installata","Installed version","Versión instalada","Version installée","Installierte Version"],
+fw_info:["La scheda controlla da sola se ce n'è una nuova; quando c'è basta premere Installa. Le impostazioni restano.","The board checks by itself for a new one; when there is one just press Install. Your settings are kept.","La placa busca sola si hay una nueva; cuando la hay basta pulsar Instalar. Los ajustes se conservan.","La carte vérifie seule s'il y en a une nouvelle ; il suffit alors d'appuyer sur Installer. Les réglages sont conservés.","Die Platine prüft selbst, ob es eine neue gibt; dann genügt Installieren. Die Einstellungen bleiben erhalten."],
+fw_chk:["Cerca aggiornamenti","Check for updates","Buscar actualizaciones","Chercher des mises à jour","Nach Updates suchen"],
+fw_go:["Installa la versione {0}","Install version {0}","Instalar la versión {0}","Installer la version {0}","Version {0} installieren"],
+fw_own:["Oppure scegli tu il file","Or pick the file yourself","O elige tú el archivo","Ou choisissez le fichier","Oder wähle die Datei selbst"],
+fw_file:["File del programma (non il file unito):","Program file (not the merged file):","Archivo del programa (no el unido):","Fichier du programme (pas le fichier fusionné) :","Programmdatei (nicht die zusammengeführte):"],
+fw_btn:["Aggiorna da file","Update from file","Actualizar desde archivo","Mettre à jour depuis un fichier","Aus Datei aktualisieren"],
+fw_ask:["Installare la nuova versione? Non spegnere la scheda.","Install the new version? Do not switch the board off.","¿Instalar la nueva versión? No apagues la placa.","Installer la nouvelle version ? Ne pas éteindre la carte.","Neue Version installieren? Platine nicht ausschalten."],
+fw_start:["Controllo avviato...","Check started...","Comprobación iniciada...","Vérification lancée...","Prüfung gestartet..."],
+fw_dl:["Download in corso: la scheda si riavvia da sola, poi ricarica la pagina.","Downloading: the board restarts by itself, then reload the page.","Descargando: la placa se reinicia sola, luego recarga la página.","Téléchargement : la carte redémarre seule, puis rechargez la page.","Download läuft: die Platine startet selbst neu, dann Seite neu laden."],
+fw_pick:["Scegli prima il file .bin","Pick the .bin file first","Elige primero el archivo .bin","Choisissez d'abord le fichier .bin","Zuerst die .bin-Datei wählen"],
+fw_send:["Invio in corso: {0}%","Sending: {0}%","Enviando: {0}%","Envoi : {0}%","Senden: {0}%"],
+fw_done:["Fatto. La scheda si riavvia: ricarica la pagina tra circa 30 secondi.","Done. The board restarts: reload the page in about 30 seconds.","Hecho. La placa se reinicia: recarga la página en unos 30 segundos.","Terminé. La carte redémarre : rechargez la page dans 30 secondes environ.","Fertig. Die Platine startet neu: Seite in etwa 30 Sekunden neu laden."],
+fw_lost:["Connessione interrotta: attendi 30 secondi e ricarica la pagina.","Connection lost: wait 30 seconds and reload the page.","Conexión interrumpida: espera 30 segundos y recarga la página.","Connexion interrompue : attendez 30 secondes et rechargez la page.","Verbindung unterbrochen: 30 Sekunden warten und Seite neu laden."],
 s_busy:["Collegamento già in corso","Already connecting","Ya se está conectando","Connexion déjà en cours","Verbindung läuft bereits"]
 };
 let lang=0,filled=false,F=false,last=null;
+
 function t(k,...a){const e=D[k];let s=e?(e[lang]||e[0]):k;a.forEach((v,i)=>{s=s.split("{"+i+"}").join(v)});return s;}
 function applyLang(){
   document.documentElement.lang=["it","en","es","fr","de"][lang];
@@ -227,6 +295,7 @@ function applyLang(){
   document.querySelectorAll("[data-ph]").forEach(e=>{e.placeholder=t(e.dataset.ph)});
   const w=$("wl");if(!w.options.length||!w.dataset.scanned){w.innerHTML="";const o=document.createElement("option");o.value="";o.textContent=t("press_scan");w.appendChild(o);}
   if(last){renderCities(last.cities);renderMsgs(last.msgs);}
+  if(typeof ckBuild==="function"&&$("cktiles"))ckBuild();
 }
 function condOf(c){return c<=1?"c_clear":c==2?"c_partly":c==3?"c_cloudy":(c==45||c==48)?"c_fog":(c>=51&&c<=57)?"c_drizzle":((c>=61&&c<=67)||(c>=80&&c<=82))?"c_rain":((c>=71&&c<=77)||c==85||c==86)?"c_snow":c>=95?"c_storm":"c_cloudy";}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -268,6 +337,160 @@ function renderMsgs(a){
 }
 function hm(m){return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");}
 function mn(v){const p=(v||"0:0").split(":");return (+p[0])*60+(+p[1]);}
+// ---- Orologio: stili, miniature e simulazione (64x32) ----
+const CK_DAYN=[["DOM","LUN","MAR","MER","GIO","VEN","SAB"],["SUN","MON","TUE","WED","THU","FRI","SAT"],["DOM","LUN","MAR","MIE","JUE","VIE","SAB"],["DIM","LUN","MAR","MER","JEU","VEN","SAM"],["SON","MON","DIE","MIT","DON","FRE","SAM"]];
+const CK_MONN=[["GEN","FEB","MAR","APR","MAG","GIU","LUG","AGO","SET","OTT","NOV","DIC"],["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"],["ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV","DIC"],["JAN","FEV","MAR","AVR","MAI","JUN","JUL","AOU","SEP","OCT","NOV","DEC"],["JAN","FEB","MAR","APR","MAI","JUN","JUL","AUG","SEP","OKT","NOV","DEZ"]];
+const CK_DEF=[[0xFFFFFF,0x32D0FF,0xFF5A5A],[0xFFFFFF,0x32D0FF,0xFF5A5A],[0xFF2A1E,0xFF8C28,0xFF2A1E],[0x5AE15A,0xFFAA00,0x8A8A99],[0xFFFFFF,0x32D0FF,0xFF3C3C],[0xFFFFFF,0x32D0FF,0xFF3C3C],[0xFFFFFF,0x32D0FF,0xFF3C3C],[0xFFFFFF,0x32D0FF,0xFF5A5A]];
+const CK_CH="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+%.,!?:'/";
+const CK_GL=[0o75557,0o26227,0o71747,0o71717,0o55711,0o74717,0o74757,0o71111,0o75757,0o75717,0o25755,0o65656,0o34443,0o65556,0o74647,0o74644,0o34553,0o55755,0o72227,0o11152,0o55655,0o44447,0o57755,0o65555,0o25552,0o65644,0o25563,0o65655,0o34216,0o72222,0o55557,0o55552,0o55775,0o55255,0o55222,0o71247,0o700,0o2720,0o51245,0o2,0o24,0o22202,0o71202,0o2020,0o22000,0o11244];
+const CK_SG=[[[0,0,1,0],[1,0,1,2],[1,2,0,2],[0,2,0,0]],[[.5,0,.5,2],[.5,0,0,.5]],[[0,0,1,0],[1,0,1,1],[1,1,0,1],[0,1,0,2],[0,2,1,2]],[[0,0,1,0],[1,0,1,2],[1,2,0,2],[.3,1,1,1]],[[0,0,0,1],[0,1,1,1],[1,0,1,2]],[[1,0,0,0],[0,0,0,1],[0,1,1,1],[1,1,1,2],[1,2,0,2]],[[1,0,0,0],[0,0,0,2],[0,2,1,2],[1,2,1,1],[1,1,0,1]],[[0,0,1,0],[1,0,.35,2]],[[0,0,1,0],[1,0,1,2],[1,2,0,2],[0,2,0,0],[0,1,1,1]],[[1,1,0,1],[0,1,0,0],[0,0,1,0],[1,0,1,2],[1,2,0,2]]];
+const CK_M7=[0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F];
+const CK_PIECE=[0xFF2828,0xFF8C00,0xFFE600,0x28EB46,0x00E1FF,0x3264FF,0xC83CFF];
+const CK_FT=[["XXX","X.X","X.X","X.X","X.X","X.X","XXX"],[".X.","XX.",".X.",".X.",".X.",".X.","XXX"],["XXX","..X","..X","XXX","X..","X..","XXX"],["XXX","..X","..X","XXX","..X","..X","XXX"],["X.X","X.X","X.X","XXX","..X","..X","..X"],["XXX","X..","X..","XXX","..X","..X","XXX"],["XXX","X..","X..","XXX","X.X","X.X","XXX"],["XXX","..X","..X","..X","..X","..X","..X"],["XXX","X.X","X.X","XXX","X.X","X.X","XXX"],["XXX","X.X","X.X","XXX","..X","..X","XXX"]];
+const lr=v=>v<0?-Math.round(-v):Math.round(v);
+function ckDim(c,n,d){return ((((c>>16)&255)*n/d|0)<<16)|((((c>>8)&255)*n/d|0)<<8)|((c&255)*n/d|0);}
+function ckG(){
+  const px=new Uint32Array(2048);
+  const g={px,put(x,y,c){if(x>=0&&x<64&&y>=0&&y<32)px[y*64+x]=c;},
+    rect(x,y,w,h,c){for(let j=0;j<h;j++)for(let i=0;i<w;i++)g.put(x+i,y+j,c);},
+    line(x0,y0,x1,y1,c){const dx=Math.abs(x1-x0),sx=x0<x1?1:-1,dy=-Math.abs(y1-y0),sy=y0<y1?1:-1;let e=dx+dy;for(;;){g.put(x0,y0,c);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>=dy){e+=dy;x0+=sx;}if(e2<=dx){e+=dx;y0+=sy;}}}};
+  return g;
+}
+function ckW(s,sc){sc=sc||1;return s.length*4*sc-sc;}
+function ckText(g,s,x,y,col,sc){
+  sc=sc||1;
+  for(const ch of s){const f=CK_CH.indexOf(ch);if(f>=0&&x>-3*sc&&x<64){const gl=CK_GL[f];for(let i=0;i<15;i++)if(gl&(1<<(14-i)))g.rect(x+(i%3)*sc,y+((i/3)|0)*sc,sc,sc,col);}x+=4*sc;}
+}
+function ckDate(g,tm,lang,cx,y,col){const b=CK_DAYN[lang][tm.wd]+" "+tm.day;ckText(g,b,(cx-ckW(b)/2)|0,y,col);}
+function ckGlyph(g,d,x,y,w,h,font,c){
+  d=d%10;
+  if(font<=0||font>=4){
+    const gl=CK_GL[d];
+    for(let i=0;i<15;i++)if(gl&(1<<(14-i))){const cx=i%3,cy=(i/3)|0;g.rect(x+((cx*w/3)|0),y+((cy*h/5)|0),(((cx+1)*w/3)|0)-((cx*w/3)|0),(((cy+1)*h/5)|0)-((cy*h/5)|0),c);}
+    return;
+  }
+  const big=h>=14,t=font===2?(h>=22?4:big?3:2):(big&&font===3?2:1),sh=font===3?(h>=22?5:big?3:1):0,W=w-t-sh,H=h-t;
+  for(const q of CK_SG[d]){
+    const xa=x+lr(q[0]*W)+lr(sh*(1-q[1]/2)),ya=y+lr(q[1]/2*H),xb=x+lr(q[2]*W)+lr(sh*(1-q[3]/2)),yb=y+lr(q[3]/2*H);
+    for(let oy=0;oy<t;oy++)for(let ox=0;ox<t;ox++)g.line(xa+ox,ya+oy,xb+ox,yb+oy,c);
+  }
+}
+function ckSeg(g,x,y,w,h,s,d,on,off){
+  const m=CK_M7[d%10],hh=((h-3*s)/2)|0,sg=(k,sx,sy,sw,sh)=>g.rect(x+sx,y+sy,sw,sh,(m>>k)&1?on:off);
+  sg(0,s,0,w-2*s,s);sg(1,w-s,s,s,hh);sg(2,w-s,2*s+hh,s,hh);sg(3,s,h-s,w-2*s,s);sg(4,0,2*s+hh,s,hh);sg(5,0,s,s,hh);sg(6,s,s+hh,w-2*s,s);
+}
+function ckHand(g,cx,cy,ang,len,c,tail){
+  tail=tail||0;const a=ang*0.01745329,dx=Math.sin(a),dy=-Math.cos(a);
+  g.line(cx-lr(dx*tail),cy-lr(dy*tail),cx+lr(dx*len),cy+lr(dy*len),c);
+}
+function ckFace(g,cx,cy,r,ring,all,tickc,major){
+  if(ring)for(let a=0;a<360;a+=2)g.put(cx+lr(Math.sin(a*0.01745329)*r),cy-lr(Math.cos(a*0.01745329)*r),0x2A2F40);
+  for(let h=0;h<12;h++){
+    const mj=h%3===0;if(!all&&!mj)continue;
+    const a=h*30*0.01745329,r0=mj?r-3:r-1;
+    g.line(cx+lr(Math.sin(a)*r0),cy-lr(Math.cos(a)*r0),cx+lr(Math.sin(a)*r),cy-lr(Math.cos(a)*r),mj?major:tickc);
+  }
+}
+function ckColon(g,x,y1,y2,s,c){g.rect(x,y1,s,s,c);g.rect(x,y2,s,s,c);}
+function ckPaint(style,colon,h12,tm,lang,font,pal){
+  const g=ckG(),c1=pal[0],c2=pal[1],c3=pal[2];
+  const sec=tm.s,mi=tm.m+sec/60,ho=(tm.h%12)+mi/60;
+  let h=tm.h;if(h12){h%=12;if(h===0)h=12;}
+  const d=[(h/10)|0,h%10,(tm.m/10)|0,tm.m%10];
+  let b;
+  if(style===0){  // Tetris: disegno fisso (sul pannello e' animato)
+    const X=[2,16,36,50];
+    for(let i=0;i<4;i++){
+      if(h12&&i===0&&h<10)continue;
+      const f=CK_FT[d[i]],col=CK_PIECE[(i*2+d[i])%7];
+      for(let r=0;r<7;r++)for(let k=0;k<3;k++)if(f[r][k]==="X"){g.rect(X[i]+k*4,2+r*4,4,4,ckDim(col,1,2));g.rect(X[i]+k*4,2+r*4,3,3,col);}
+    }
+    if(colon){g.rect(30,10,4,4,ckDim(0xFFE600,1,2));g.rect(30,10,3,3,0xFFE600);g.rect(30,18,4,4,ckDim(0xFFE600,1,2));g.rect(30,18,3,3,0xFFE600);}
+    return g.px;
+  }
+  if(style===1){
+    const X=[3,17,37,51];for(let i=0;i<4;i++)ckGlyph(g,d[i],X[i],2,11,18,font,c1);
+    if(colon)ckColon(g,31,6,13,2,c2);
+    b=CK_DAYN[lang][tm.wd]+" "+tm.day+" "+CK_MONN[lang][tm.mon];ckText(g,b,((64-ckW(b))/2)|0,23,c2);
+    g.rect(0,30,64,1,ckDim(c3,1,8));g.rect(0,30,((sec*64/60)|0)+1,1,c3);
+  }else if(style===2){
+    const X=[3,17,37,51];for(let i=0;i<4;i++)ckSeg(g,X[i],3,11,19,2,d[i],c1,ckDim(c1,1,12));
+    if(colon)ckColon(g,31,8,15,2,c1);
+    ckDate(g,tm,lang,32,25,c2);
+    for(let i=0;i<60;i++)g.put(2+i,30,i<=sec?c3:ckDim(c3,1,12));
+  }else if(style===3){
+    const X=[1,12,27,38];for(let i=0;i<4;i++)ckGlyph(g,d[i],X[i],3,9,15,font,c1);
+    if(colon)ckColon(g,22,6,12,2,c1);
+    ckGlyph(g,(sec/10)|0,50,8,6,10,font,c2);ckGlyph(g,sec%10,57,8,6,10,font,c2);
+    ckDate(g,tm,lang,32,22,c3);
+    g.rect(0,30,64,1,ckDim(c3,1,8));g.rect(0,30,((sec*64/60)|0)+1,1,c3);
+  }else if(style===4){
+    ckFace(g,16,16,15,true,true,0x6A6F80,c1);
+    ckHand(g,16,16,ho*30,7,c1);ckHand(g,16,16,mi*6,11,c2);ckHand(g,16,16,sec*6,13,c3,3);g.rect(15,15,2,2,0xFFD200);
+    const X=[33,40,51,58];for(let i=0;i<4;i++)ckGlyph(g,d[i],X[i],4,6,11,font,c1);
+    if(colon)ckColon(g,47,7,11,2,c2);
+    ckDate(g,tm,lang,48,20,c2);const mo=CK_MONN[lang][tm.mon];ckText(g,mo,(48-ckW(mo)/2)|0,26,ckDim(c2,1,2));
+  }else if(style===5){
+    ckFace(g,16,16,15,false,false,0,c1);
+    for(let k=0;k<2;k++){ckHand(g,16+k,16,ho*30,7,c1);ckHand(g,16+k,16,mi*6,11,c2);}
+    const a=sec*6*0.01745329;g.rect(15+lr(Math.sin(a)*13),15-lr(Math.cos(a)*13),2,2,c3);
+    b=""+tm.day;ckText(g,b,(49-ckW(b,3)/2)|0,6,c2,3);
+    const dn=CK_DAYN[lang][tm.wd];ckText(g,dn,(49-ckW(dn)/2)|0,24,c1);
+  }else if(style===6){
+    ckFace(g,15,15,13,true,true,0x6A6F80,c1);
+    ckHand(g,15,15,ho*30,6,c1);ckHand(g,15,15,mi*6,10,c2);ckHand(g,15,15,sec*6,11,c3,2);g.put(15,15,0xFFD200);
+    const X=[33,40,51,58];for(let i=0;i<4;i++)ckGlyph(g,d[i],X[i],3,6,11,font,c1);
+    if(colon)ckColon(g,47,6,10,2,c2);
+    b=CK_DAYN[lang][tm.wd]+" "+tm.day;ckText(g,b,33,18,c2);
+    ckText(g,CK_MONN[lang][tm.mon],33,25,ckDim(c2,1,2));
+  }else{
+    const X=[1,16,36,51];for(let i=0;i<4;i++)ckGlyph(g,d[i],X[i],1,13,28,font,i<2?c1:c2);
+    if(colon)ckColon(g,31,9,19,3,c1);
+    g.rect(0,31,64,1,ckDim(c3,1,8));g.rect(0,31,((sec*64/60)|0)+1,1,c3);
+  }
+  return g.px;
+}
+function ckDraw(cv,px,cell){
+  const x=cv.getContext("2d"),r=cell*0.45;
+  x.fillStyle="#000";x.fillRect(0,0,cv.width,cv.height);
+  for(let y=0;y<32;y++)for(let i=0;i<64;i++){
+    const v=px[y*64+i];if(!v)continue;
+    x.fillStyle="rgb("+((v>>16)&255)+","+((v>>8)&255)+","+(v&255)+")";
+    x.beginPath();x.arc(i*cell+cell/2,y*cell+cell/2,r,0,6.2832);x.fill();
+  }
+}
+function ckPal(st){
+  if($("ccu").checked)return [hexRGB($("cc1").value),hexRGB($("cc2").value),hexRGB($("cc3").value)];
+  return CK_DEF[st].slice();
+}
+function ckNow(){const n=new Date();return {h:n.getHours(),m:n.getMinutes(),s:n.getSeconds(),wd:n.getDay(),day:n.getDate(),mon:n.getMonth(),ms:n.getMilliseconds()};}
+function hexRGB(v){return parseInt(v.slice(1),16);}
+function ckBuild(){
+  const box=$("cktiles");box.innerHTML="";
+  for(let st=0;st<8;st++){
+    const d=el("div","ckt"),c=document.createElement("canvas");c.width=128;c.height=64;c.dataset.st=st;
+    d.appendChild(c);d.appendChild(el("span","",t("ck"+st)));
+    d.onclick=()=>{$("cst").value=st;ckRefresh();};
+    box.appendChild(d);
+  }
+  ckRefresh();
+}
+function ckRefresh(){
+  const tm=ckNow(),h12=$("fmt").value==="12",lang=+$("lang").value||0,font=+$("cfn").value||0,sel=+$("cst").value||0;
+  document.querySelectorAll("#cktiles .ckt").forEach(d=>{
+    const c=d.firstChild,st=+c.dataset.st;
+    d.classList.toggle("on",st===sel);
+    d.lastChild.textContent=t("ck"+st);
+    ckDraw(c,ckPaint(st,true,h12,tm,lang,font,ckPal(st)),2);
+  });
+  const pv=$("ckpv");
+  if(pv)ckDraw(pv,ckPaint(sel,tm.ms<500,h12,tm,lang,font,ckPal(sel)),6);
+}
+setInterval(()=>{if($("cktiles")&&$("cktiles").children.length)ckRefresh();},250);
+["cst","cfn","ccu","cc1","cc2","cc3","fmt","lang"].forEach(i=>{const e=$(i);if(e){e.addEventListener("change",ckRefresh);e.addEventListener("input",ckRefresh);}});
+function ccvis(){$("ccbox").style.display=$("ccu").checked?"grid":"none";}
+$("ccu").onchange=ccvis;
+
 function nvis(){$("nbox").style.display=$("non").checked?"block":"none";}
 let busy=false,sig="";
 async function load(){
@@ -281,6 +504,10 @@ async function load(){
     last=s;F=s.cfg.f;
     if(!filled){lang=s.cfg.lang;}
     $("time").textContent=s.time;
+    $("fwv").textContent=s.fw||"--";
+    $("fwst").textContent=(s.fwst||"")+(s.fwpct>=0?" "+s.fwpct+"%":"");
+    $("fwgo").style.display=s.fwnew&&s.fwpct<0?"block":"none";
+    if(s.fwnew)$("fwgo").textContent=t("fw_go",s.fwnew);
     $("net").textContent=s.ssid+" · "+s.ip+" · "+s.rssi+" dBm · "+rtt+" ms · "+s.heap+" KB";
     $("wcur").textContent=t("connected_to",s.ssid,s.rssi,s.ip);
     const sg=JSON.stringify([s.cities,s.msgs,F,lang]);
@@ -295,6 +522,7 @@ async function load(){
       $("trspd").value=c.trspd;$("trv").textContent=c.trspd;
       $("mspd").value=c.mspd;$("mspv").textContent=c.mspd;
       $("tsec").value=c.tsec;$("wsec").value=c.wsec;$("csec").value=c.csec;
+      $("cst").value=c.cst;$("cfn").value=c.cfn;$("ccu").checked=c.ccu;$("cc1").value=c.cc1;$("cc2").value=c.cc2;$("cc3").value=c.cc3;ccvis();ckRefresh();
       filled=true;
     }
   }catch(e){}
@@ -321,7 +549,8 @@ $("madd").onclick=async()=>{
 async function save(){
   await post("/api/config",{lang:$("lang").value,units:$("units").value,fmt:$("fmt").value,br:$("br").value,auto:$("auto").checked?"1":"0",ap:$("ap").checked?"1":"0",
     non:$("non").checked?"1":"0",nst:mn($("nst").value),nen:mn($("nen").value),nbr:$("nbr").value,
-    spd:$("spd").value,trspd:$("trspd").value,mspd:$("mspd").value,tsec:$("tsec").value,wsec:$("wsec").value,csec:$("csec").value});
+    spd:$("spd").value,trspd:$("trspd").value,mspd:$("mspd").value,tsec:$("tsec").value,wsec:$("wsec").value,csec:$("csec").value,
+    cst:$("cst").value,cfn:$("cfn").value,ccu:$("ccu").checked?"1":"0",cc1:$("cc1").value,cc2:$("cc2").value,cc3:$("cc3").value});
 }
 $("f").onsubmit=async e=>{
   e.preventDefault();say("msg",t("saving"));
@@ -378,6 +607,22 @@ $("wc").onclick=async()=>{
       if(s.state===3){wmsg(wtxt(s.msg),"err");return;}
     }catch(e){}
   }
+};
+$("fwchk").onclick=async()=>{try{await post("/api/upd/check");say("fwmsg",t("fw_start"),"");setTimeout(load,3000);}catch(e){say("fwmsg",e.message,"err");}};
+$("fwgo").onclick=async()=>{
+  if(!confirm(t("fw_ask")))return;
+  try{await post("/api/upd/go");say("fwmsg",t("fw_dl"),"ok");}catch(e){say("fwmsg",e.message,"err");}
+};
+$("fwbtn").onclick=()=>{
+  const f=$("fwfile").files[0];
+  if(!f){say("fwmsg",t("fw_pick"),"err");return;}
+  if(!confirm(t("fw_ask")))return;
+  const x=new XMLHttpRequest();
+  x.open("POST","/api/ota");
+  x.upload.onprogress=e=>{if(e.lengthComputable)say("fwmsg",t("fw_send",Math.round(e.loaded*100/e.total)),"");};
+  x.onload=()=>{if(x.status===200)say("fwmsg",t("fw_done"),"ok");else say("fwmsg",x.responseText||"Error","err");};
+  x.onerror=()=>say("fwmsg",t("fw_lost"),"err");
+  x.send(f);
 };
 applyLang();load();setInterval(()=>{if(!document.hidden)load();},10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
 </script></body></html>
