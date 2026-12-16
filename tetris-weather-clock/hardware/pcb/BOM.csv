@@ -1,0 +1,6 @@
+Rif,Valore,Footprint,Q.ta,Note
+J1,ESP32 DevKit sx,Socket_1x19_P2.54,1,"femmina 1x19, lato sx"
+J6,ESP32 DevKit dx,Socket_1x19_P2.54,1,"femmina 1x19, lato dx"
+J_HUB,HUB75 2x8,IDC-Header_2x08_P2.54_Vertical,1,header box 2x8 per il flat del pannello
+J3,Ingresso 5V,TerminalBlock_5.08_1x2,1,"morsetto: 5V dall'alimentatore, alimenta ESP e pannello"
+J4,Alim. pannello,TerminalBlock_5.08_1x2,1,morsetto: cavo di alimentazione del pannello

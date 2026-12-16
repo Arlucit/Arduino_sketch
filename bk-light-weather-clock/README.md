@@ -1,0 +1,135 @@
+# B.K. Light Clock — per il pannello Action
+
+Orologio a blocchi Tetris con meteo animato per il pannello **B.K. Light "LED pixel board" 32×32** (quello venduto da Action, controllato di solito da app via Bluetooth), pilotato da un **ESP32-S3**. L'ESP32 si collega al pannello via **Bluetooth (BLE)**, si collega al tuo WiFi e disegna sul pannello ora, meteo e messaggi. È la versione per questo pannello del progetto [Tetris Weather Clock](../tetris-weather-clock/) (HUB75).
+
+> **Importante:** il firmware è per **ESP32-S3** (provato sulla Waveshare ESP32-S3-AUDIO-Board). Con un ESP32 WROOM classico, WiFi e Bluetooth insieme bloccavano la scheda dopo pochi minuti.
+
+## Installazione da browser (senza Arduino IDE)
+
+**[➡ Pagina di installazione](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/)** — da Chrome o Edge su computer, con l'ESP32-S3 collegato via USB. Se aperta come file, usa `web/avvia-installer.command` (Mac) o `web/avvia-installer.bat` (Windows).
+
+Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegamento Bluetooth alla volta.
+
+## Primo avvio
+
+1. Collegati alla rete WiFi `OrologioBK` (password `orologiobk`): si apre la configurazione (altrimenti `192.168.4.1`). Scegli la tua rete e la lingua.
+2. Il pannello `LED_BLE_…` viene trovato da solo; sul pannello scorre l'indirizzo IP.
+3. Apri `http://bkclock.local` (o l'IP) dal telefono o dal PC.
+
+## Funzioni
+
+- **Ora a blocchi Tetris**: cifre grandi fatte di pezzi veri che cadono e si impilano, colori casuali.
+- **Meteo animato** (Open-Meteo) per più città: la prima con ora grande + meteo, le altre con ora locale, icona animata, temperatura e umidità (sole, luna e stelle, nuvole, nebbia, pioggia, neve, temporale).
+- **7 stili di orologio** oltre al Tetris: digitali (grande, sette segmenti, con secondi, solo ore e minuti a tutto schermo) e analogici (classico, minimale, con data), con **4 caratteri** per le cifre e **colori personalizzabili**.
+- **Previsioni dei prossimi 4 giorni** della città principale, in una pagina a quattro angoli con giorno, icona animata, massima e minima. Parte dal giorno dopo quello della pagina meteo; si può spegnere.
+- **Orologio del pannello**: il pannello mostra l'ora con il suo orologio interno e continua a farlo anche se l'ESP32 viene spento; si può usare sempre o solo in una fascia oraria (per esempio di notte).
+- **Aggiornamenti dal browser**: la scheda controlla da sola se c'è una versione nuova e la installa con un tasto, senza cavo; si può anche caricare a mano un file `.bin`, anche di una versione precedente.
+- **Messaggi scorrevoli** con testo, colore e dimensione; **emoji e immagini** (anche GIF animate) con tempo per fotogramma, scorrimento o fisso e secondi regolabili. I messaggi si possono **modificare** e hanno sempre l'**anteprima** nella pagina web.
+- **Sfondo** a colore con **luminosità indipendente**, luminosità del pannello con fascia notturna a orari.
+- **Vista live** `http://bkclock.local/live`: il pannello animato per un monitor, Android o web (tocca per lo schermo intero).
+- **Più pannelli concatenati** (fino a 4: 1, 2, 3, 4 in fila oppure 2×2), scelti e assegnati dalla pagina web, con contenuto come un'unica immagine grande. *Funzione sperimentale: la parte di codice è completa, ma non è stata provata con più pannelli reali.*
+- Cambio rete WiFi dalla pagina web, riavvio senza perdere il WiFi, hotspot di emergenza, 5 lingue (italiano, English, español, français, Deutsch), tasto BOOT per reimpostare il WiFi.
+
+## Come appare
+
+Ricostruzioni fedeli del disegno del firmware (stesso font, stesse posizioni e colori); sul pannello reale i colori dipendono dal modello.
+
+| Meteo (città principale) | Altre città: ora e meteo |
+|---|---|
+| ![Meteo](docs/pannello-meteo.png) | ![Città](docs/pannello-citta.png) |
+
+| Temporale (lampo) | Messaggio scorrevole |
+|---|---|
+| ![Temporale](docs/pannello-temporale.png) | ![Messaggio](docs/pannello-messaggio.png) |
+
+Previsioni dei 4 giorni (mer, gio, ven, sab; pioggia, poco nuvoloso, sereno, neve), con le icone che si muovono:
+
+| Pagina previsioni | Animata |
+|---|---|
+| ![Previsioni](docs/pannello-previsioni.png) | ![Previsioni animate](docs/previsioni-animate.gif) |
+
+Icone animate (giorno sopra, notte sotto):
+
+![Icone animate](docs/icone-meteo-animate.gif)
+
+Pagina web di configurazione:
+
+![Interfaccia web](docs/interfaccia-web.png)
+
+## Come si usa
+
+Tutto si imposta dalla pagina web `http://bkclock.local` (o dall'IP che scorre sul pannello).
+
+### Stile dell'orologio
+
+Nelle *Impostazioni* il menu **Stile dell'orologio** cambia la pagina dell'ora (il Tetris resta il predefinito). Sotto il menu ci sono le **miniature**: toccane una per sceglierla; in fondo alla scheda una **simulazione** mostra l'orologio come verrà sul pannello, con l'ora del telefono o del computer, e si aggiorna subito quando cambi stile, carattere, colori o 12/24 ore (il Tetris, che sul pannello è animato, nella simulazione è un disegno fisso):
+
+![Stili dell'orologio](docs/stili-orologio.png)
+
+- **Carattere delle cifre**: Standard a blocchi, Sottile, Grassetto o Corsivo. Vale per gli stili digitali (grande, con secondi, tutto schermo); il sette segmenti e gli analogici hanno un disegno loro.
+- **Colori personalizzati**: con la casella accesa scegli tre colori. Il colore 1 è per le cifre e la lancetta delle ore, il 2 per i minuti e la data, il 3 per i secondi e la barra. Nello stile a tutto schermo le ore usano il colore 1 e i minuti il 2. Senza la casella restano i colori di partenza di ogni stile. I colori non valgono per il Tetris.
+- Il formato 12 o 24 ore e la lingua della data valgono anche per i nuovi stili. Quanto resta l'ora sul pannello si regola con **Sec. ora**.
+
+![Scheda stile dell'orologio](docs/scheda-stile-orologio.png)
+
+Altri caratteri e colori (a sinistra l'orologio digitale grande, a destra quello a tutto schermo):
+
+![Caratteri e colori](docs/caratteri-e-colori.png)
+
+### Previsioni dei 4 giorni
+
+La pagina compare da sola dopo il meteo della città principale e mostra i 4 giorni **successivi a oggi** (sabato e domenica in arancione). Nelle *Impostazioni* il campo **Sec. previsioni 4 giorni** dice quanto resta: metti **0** per non mostrarla. Le temperature seguono l'unità scelta (°C o °F) e i giorni la lingua. Con più pannelli la pagina c'è solo nella disposizione 2×2.
+
+### Orologio del pannello
+
+Nella scheda **Orologio del pannello** scegli il modo e premi **Applica**:
+
+- **Normale**: Tetris e meteo, come prima.
+- **Sempre orologio del pannello**: l'ESP32 manda l'ora esatta e il pannello mostra il suo orologio, anche dopo aver tolto la corrente all'ESP32.
+- **Solo in una fascia oraria**: per esempio dalle 22 alle 7; fuori fascia torna a Tetris e meteo.
+
+Il campo **Stile** è il numero dell'orologio del pannello (il 7 è quello di partenza; gli altri numeri si provano a mano). Se togli la corrente all'ESP32 mentre mostra il Tetris, il pannello resta sull'ultima immagine: per averlo sull'orologio imposta prima "Sempre orologio del pannello".
+
+![Scheda orologio del pannello](docs/scheda-orologio-pannello.png)
+
+### Aggiornare il firmware
+
+La scheda **Aggiornamento firmware** mostra la versione installata e controlla da sola ogni 6 ore (e 60 secondi dopo l'accensione) se ce n'è una nuova; non installa mai niente senza il tuo OK.
+
+1. Premi **Cerca aggiornamenti** (oppure aspetta il controllo automatico).
+2. Se c'è una versione nuova compare **Installa la versione X.Y.Z**: premilo e non spegnere la scheda.
+3. La scheda scarica il file, si riavvia da sola e si ricollega al pannello; ricarica la pagina dopo circa 30 secondi. Le impostazioni restano.
+
+![Scheda aggiornamento firmware](docs/scheda-aggiornamento.png)
+
+### Tornare a una versione precedente
+
+Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/archivio/). Scarica il file che ti serve da GitHub (apri il file e premi *Download raw file*), poi nella scheda **Aggiornamento firmware** apri **Oppure scegli tu il file**, scegli il `.bin` e premi il pulsante di caricamento. La scheda si riavvia con quella versione.
+
+| Versione | File | Novità |
+|---|---|---|
+| 1.3.3 | [BKLightClock-1.3.3.bin](web/firmware/archivio/BKLightClock-1.3.3.bin) | Wi-Fi piu stabile: sceglie l'access point col segnale migliore e non si riavvia piu per un controllo del router |
+| 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Miniature e simulazione degli stili nella pagina web |
+| 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |
+| 1.2.1 | [BKLightClock-1.2.1.bin](web/firmware/archivio/BKLightClock-1.2.1.bin) | Icone animate nelle previsioni |
+| 1.2.0 | [BKLightClock-1.2.0.bin](web/firmware/archivio/BKLightClock-1.2.0.bin) | Previsioni dei 4 giorni |
+| 1.1.0 | [BKLightClock-1.1.0.bin](web/firmware/archivio/BKLightClock-1.1.0.bin) | Aggiornamento dal browser, orologio del pannello, ora vera nel collegamento |
+
+Attenzione: usa i file `BKLightClock-*.bin` (solo il programma), non `bk-light-clock-esp32s3.bin` che è il file unito dell'installer da browser. Le versioni in archivio hanno tutte la pagina di aggiornamento, quindi si può passare da una all'altra dal browser. Se una versione vecchia non riconosce una impostazione nuova, la ignora e il resto continua a funzionare.
+
+## Compilare da sorgente (Arduino IDE)
+
+Cartella `BKLightClock/` (tutto il codice è in `app.cpp` e `pages.h`).
+
+- Core **esp32 di Espressif 2.0.17**, scheda **ESP32S3 Dev Module**
+- USB CDC On Boot: *Enabled*; Flash 16 MB; partizioni *16M Flash (3MB APP/9.9MB FATFS)*; PSRAM *OPI PSRAM*; upload 921600
+- Librerie: WiFiManager (tzapu), ArduinoJson, più quelle incluse nel core (BLE, FFat, ESPmDNS…)
+- Con una scheda con meno flash/PSRAM adatta partizioni e opzioni PSRAM.
+
+## Protocollo del pannello
+
+Il pannello espone il servizio `0000fa02-…` (scrittura) e la notifica `0000fa03-…`. Dopo il handshake `08 00 01 80 HH MM SS 00` (con l'ora attuale) / `04 00 05 80`, ogni fotogramma è un PNG 32×32 (header di 15 byte con CRC) inviato a blocchi; il firmware lo rimanda ogni 3 s perché altrimenti il pannello torna alla sua animazione. Per l'orologio del pannello il comando è `0B 00 06 01 <stile> 01 01 <anno> <mese> <giorno> <giorno della settimana> 00`, dato dopo l'ora del handshake.
+
+## Crediti
+
+Meteo: [Open-Meteo.com](https://open-meteo.com/). Ispirato a WifiTetrisClock di Brian Lough.
