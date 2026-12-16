@@ -33,6 +33,11 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
 .ckt.on{border-color:#4da3ff}
 .ckt canvas{width:100%;height:auto;border-radius:6px;background:#000;display:block}
 .ckt span{display:block;font-size:11px;line-height:1.2;margin-top:4px;color:#aab}
+.emo{display:none;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:8px}
+.emo button{margin:0;padding:6px 0;font-size:22px;background:#0e1014;border:1px solid var(--line);font-weight:400}
+#pvbox{display:none;margin-top:10px}
+a{color:var(--acc)}
+#pv{max-width:100%;background:#000;border:1px solid var(--line);border-radius:6px;display:block}
 </style></head><body>
 <h1>&#9632; Tetris Clock</h1>
 
@@ -59,7 +64,21 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
     <div><label for="mc" data-i="color"></label><input id="mc" type="color" value="#ffd23c"></div>
     <div><label for="ms" data-i="size"></label><select id="ms"><option value="2" data-i="big"></option><option value="1" data-i="small"></option></select></div>
   </div>
+  <div class="row" style="margin-top:4px">
+    <button type="button" class="sec" id="emot" data-i="emoji"></button>
+    <button type="button" class="sec" id="imgb" data-i="load_img"></button>
+  </div>
+  <div class="emo" id="emo"></div>
+  <input id="imgf" type="file" accept="image/*" style="display:none">
+  <div id="pvbox"><div class="mut" data-i="img_prev"></div><canvas id="pv" width="192" height="192"></canvas>
+    <div class="row" id="imgctl" style="margin-top:8px">
+      <div id="ifdw"><label for="ifd"><span data-i="fdel"></span>: <b id="ifdv">100</b> ms</label><input id="ifd" type="range" min="30" max="1000" step="10" value="100"></div>
+      <div><label for="ifx" data-i="imode"></label><select id="ifx"><option value="0" data-i="m_scroll"></option><option value="1" data-i="m_fix"></option></select></div>
+      <div><label for="isec" data-i="isec"></label><input id="isec" type="number" min="1" max="120" value="6"></div>
+    </div>
+  </div>
   <button type="button" id="madd" data-i="add_msg"></button>
+  <button type="button" class="sec" id="mcancel" data-i="cancel" style="display:none"></button>
   <div class="msgs" id="mmsg"></div>
 </div>
 
@@ -67,6 +86,7 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
   <h2 data-i="t_set"></h2>
   <div class="mut" id="net">--</div>
   <div class="mut"><span data-i="disp_time"></span>: <span id="time">--:--:--</span></div>
+  <div style="margin:6px 0"><a href="/live" target="_blank" data-i="live_open"></a></div>
   <label for="lang">Lingua / Language / Idioma / Langue / Sprache</label>
   <select id="lang"><option value="0">Italiano</option><option value="1">English</option><option value="2">Español</option><option value="3">Français</option><option value="4">Deutsch</option></select>
   <div class="row">
@@ -89,6 +109,12 @@ button.sm{width:auto;margin:0;padding:7px 11px;font-size:14px}
   <canvas id="ckpv" width="384" height="192" style="margin-top:6px;border-radius:8px;background:#000;width:100%;height:auto"></canvas>
   <label for="br" data-i="br_day"></label>
   <input id="br" type="range" min="5" max="255">
+  <div class="row" style="align-items:end">
+    <div><label for="bg" data-i="bg"></label><input id="bg" type="color" value="#000000"></div>
+    <div><button type="button" class="sec" id="bgr" data-i="bg_reset" style="margin-top:0;height:42px"></button></div>
+  </div>
+  <label for="bgb"><span data-i="bgb"></span>: <b id="bgbv">100</b> %</label>
+  <input id="bgb" type="range" min="0" max="100" step="1" value="100">
   <div class="chk"><input id="auto" type="checkbox"><label for="auto" style="margin:0" data-i="auto"></label></div>
   <div class="chk"><input id="ap" type="checkbox"><label for="ap" style="margin:0" data-i="ap"></label></div>
   <div class="chk"><input id="non" type="checkbox"><label for="non" style="margin:0" data-i="night_on"></label></div>
@@ -165,6 +191,28 @@ waiting:["In attesa dei dati meteo…","Waiting for weather data…","Esperando 
 min_ago:["{0} min fa","{0} min ago","hace {0} min","il y a {0} min","vor {0} Min."],
 city_added:["Città aggiunta. Cerco il meteo…","City added. Fetching weather…","Ciudad añadida. Buscando el tiempo…","Ville ajoutée. Recherche de la météo…","Stadt hinzugefügt. Hole Wetter…"],
 enter_city:["Scrivi il nome della città","Enter the city name","Escribe el nombre de la ciudad","Saisissez le nom de la ville","Stadtnamen eingeben"],
+bg:["Colore di sfondo", "Background color", "Color de fondo", "Couleur de fond", "Hintergrundfarbe"],
+bg_reset:["Nero", "Black", "Negro", "Noir", "Schwarz"],
+bgb:["Luminosità dello sfondo", "Background brightness", "Brillo del fondo", "Luminosité du fond", "Helligkeit des Hintergrunds"],
+cancel:["Annulla", "Cancel", "Cancelar", "Annuler", "Abbrechen"],
+edit:["Modifica", "Edit", "Editar", "Modifier", "Bearbeiten"],
+emoji:["Emoji", "Emoji", "Emoji", "Emoji", "Emoji"],
+fdel:["Tempo per fotogramma", "Time per frame", "Tiempo por fotograma", "Durée par image", "Zeit pro Bild"],
+img_added:["Immagine aggiunta", "Image added", "Imagen añadida", "Image ajoutée", "Bild hinzugefügt"],
+img_anim:["Immagine animata ({0}×32 px, {1} fotogrammi)", "Animated image ({0}×32 px, {1} frames)", "Imagen animada ({0}×32 px, {1} fotogramas)", "Image animée ({0}×32 px, {1} images)", "Animiertes Bild ({0}×32 px, {1} Bilder)"],
+img_item:["Immagine scorrevole ({0}×32 px)", "Scrolling image ({0}×32 px)", "Imagen desplazable ({0}×32 px)", "Image défilante ({0}×32 px)", "Laufendes Bild ({0}×32 px)"],
+img_prev:["Anteprima sul pannello", "Preview on the panel", "Vista previa en el panel", "Aperçu sur le panneau", "Vorschau auf dem Panel"],
+imode:["Modo", "Mode", "Modo", "Mode", "Modus"],
+isec:["Secondi (se fermo)", "Seconds (if fixed)", "Segundos (si fijo)", "Secondes (si fixe)", "Sekunden (wenn fest)"],
+live_open:["Apri la vista live (per un monitor)", "Open the live view (for a monitor)", "Abrir la vista en vivo (para un monitor)", "Ouvrir la vue en direct (pour un écran)", "Live-Ansicht öffnen (für einen Monitor)"],
+load_img:["Carica immagine", "Upload image", "Subir imagen", "Charger une image", "Bild laden"],
+m_fix:["Fermo al centro", "Fixed, centered", "Fijo al centro", "Fixe au centre", "Fest in der Mitte"],
+m_scroll:["Scorre", "Scrolls", "Desplaza", "Défile", "Läuft durch"],
+msg_saved:["Messaggio modificato", "Message updated", "Mensaje modificado", "Message modifié", "Nachricht geändert"],
+s_badimg:["Immagine non valida o memoria piena", "Invalid image or memory full", "Imagen no válida o memoria llena", "Image invalide ou mémoire pleine", "Ungültiges Bild oder Speicher voll"],
+save_edit:["Salva modifica", "Save changes", "Guardar cambios", "Enregistrer", "Änderung speichern"],
+txt_long:["Testo troppo lungo per essere disegnato", "Text too long to draw", "Texto demasiado largo", "Texte trop long", "Text zu lang"],
+s_imgfull:["Memoria piena: elimina un'immagine","Storage full: delete an image","Memoria llena: elimina una imagen","Mémoire pleine : supprime une image","Speicher voll: Bild löschen"],
 t_msgs:["Messaggi scorrevoli","Scrolling messages","Mensajes desplazables","Messages défilants","Laufende Nachrichten"],
 msgs_help:["Ogni messaggio è una pagina che scorre da destra a sinistra. Vengono dopo le città.","Each message is a page that scrolls from right to left. They come after the cities.","Cada mensaje es una página que se desplaza de derecha a izquierda. Van después de las ciudades.","Chaque message est une page qui défile de droite à gauche. Ils viennent après les villes.","Jede Nachricht ist eine Seite, die von rechts nach links läuft. Sie folgen auf die Städte."],
 no_msg:["Nessun messaggio.","No messages.","Ningún mensaje.","Aucun message.","Keine Nachrichten."],
@@ -323,15 +371,51 @@ function renderCities(a){
     it.appendChild(bs);box.appendChild(it);
   });
 }
+const THC={};let thT=[];
+function thumb(m,i){
+  const cv=document.createElement("canvas");cv.width=m.w;cv.height=32;cv.style.cssText="display:block;margin-top:6px;border-radius:4px;background:#000;image-rendering:pixelated;max-width:100%;height:auto;width:"+Math.min(m.w*3,330)+"px";
+  const x=cv.getContext("2d"),key=i+":"+m.w+":"+m.n+":"+m.t;
+  (async()=>{
+    if(!THC[key])THC[key]=(async()=>{const o=[];
+      try{for(let f=0;f<Math.min(m.n||1,20);f++){const r=await fetch("/api/msg/raw?i="+i+"&f="+f);if(!r.ok)break;o.push(new Uint8Array(await r.arrayBuffer()));}}catch(e){}
+      return o;})();
+    const fr=await THC[key];
+    if(!fr.length)return;
+    THC[key]=Promise.resolve(fr);
+    const draw=f=>{const q=fr[f%fr.length],d=x.createImageData(m.w,32);
+      for(let k=0;k<m.w*32;k++){const v=q[2*k]|(q[2*k+1]<<8);d.data[4*k]=((v>>11)&31)*255/31;d.data[4*k+1]=((v>>5)&63)*255/63;d.data[4*k+2]=(v&31)*255/31;d.data[4*k+3]=255;}
+      x.putImageData(d,0,0);};
+    draw(0);
+    if(fr.length>1){let f=0;thT.push(setInterval(()=>{f++;draw(f);},Math.max(60,m.d||100)));}
+  })();
+  return cv;
+}
 function renderMsgs(a){
+  thT.forEach(clearInterval);thT=[];
   const box=$("ml");box.innerHTML="";
   if(!a.length){box.appendChild(el("div","mut",t("no_msg")));return;}
   a.forEach((m,i)=>{
     const it=el("div","item"),l=el("div");
-    const s=el("div","big",m.t);s.style.color=m.c;s.style.wordBreak="break-word";l.appendChild(s);
-    l.appendChild(el("div","mut",m.s==2?t("big"):t("small")));
+    const pure=m.w&&m.t==="[img]";
+    const s=el("div","big",pure?(m.n>1?t("img_anim",m.w,m.n):t("img_item",m.w)):m.t);s.style.color=m.c;s.style.wordBreak="break-word";l.appendChild(s);
+    if(!m.w)l.appendChild(el("div","mut",m.s==2?t("big"):t("small")));
+    if(m.w)l.appendChild(thumb(m,i));
+    if(m.w){
+      const r=el("div","row");r.style.marginTop="6px";
+      const mk=(lab,inp)=>{const d=el("div");d.appendChild(el("label","",lab));d.appendChild(inp);r.appendChild(d);return inp;};
+      let fd=null;
+      if(m.n>1){fd=document.createElement("input");fd.type="number";fd.min=30;fd.max=5000;fd.step=10;fd.value=m.d;mk(t("fdel")+" (ms)",fd);}
+      const fx=document.createElement("select");[["0","m_scroll"],["1","m_fix"]].forEach(o=>{const op=document.createElement("option");op.value=o[0];op.textContent=t(o[1]);fx.appendChild(op);});fx.value=m.x?"1":"0";mk(t("imode"),fx);
+      const sc=document.createElement("input");sc.type="number";sc.min=1;sc.max=120;sc.value=m.u;mk(t("isec"),sc);
+      const ap=async()=>{try{await post("/api/msg/imgset",{i:i,fd:fd?fd.value:m.d,fix:fx.value,sec:sc.value});}catch(e){say("mmsg",e.message,"err");}};
+      [fd,fx,sc].forEach(c=>{if(c)c.onchange=ap;});
+      l.appendChild(r);
+    }
     it.appendChild(l);
-    it.appendChild(btn(t("remove"),async()=>{try{await post("/api/msg/del",{i:i});load();}catch(e){say("mmsg",e.message,"err");}}));
+    const bs=el("div","btns");
+    bs.appendChild(btn(t("edit"),()=>pure?startEditImg(m,i):startEdit(m,i)));
+    bs.appendChild(btn(t("remove"),async()=>{try{await post("/api/msg/del",{i:i});if(editIdx==i)endEdit();load();}catch(e){say("mmsg",e.message,"err");}}));
+    it.appendChild(bs);
     box.appendChild(it);
   });
 }
@@ -522,7 +606,7 @@ async function load(){
       $("trspd").value=c.trspd;$("trv").textContent=c.trspd;
       $("mspd").value=c.mspd;$("mspv").textContent=c.mspd;
       $("tsec").value=c.tsec;$("wsec").value=c.wsec;$("csec").value=c.csec;
-      $("cst").value=c.cst;$("cfn").value=c.cfn;$("ccu").checked=c.ccu;$("cc1").value=c.cc1;$("cc2").value=c.cc2;$("cc3").value=c.cc3;ccvis();ckRefresh();
+      $("bg").value=c.bg||"#000000";$("bgb").value=c.bgb??100;$("bgbv").textContent=$("bgb").value;$("cst").value=c.cst;$("cfn").value=c.cfn;$("ccu").checked=c.ccu;$("cc1").value=c.cc1;$("cc2").value=c.cc2;$("cc3").value=c.cc3;ccvis();ckRefresh();
       filled=true;
     }
   }catch(e){}
@@ -540,16 +624,289 @@ $("cadd").onclick=async()=>{
     $("ncity").value="";$("ncc").value="";say("cmsg",t("city_added"),"ok");load();setTimeout(load,4000);}
   catch(e){say("cmsg",e.message,"err");}
 };
+const EMO=["❤️","😀","😂","😍","😎","🥳","👍","👋","🎉","🎂","🎁","🎄","🎃","🔥","⭐","✨","☀️","🌙","☁️","🌧️","⛄","❄️","⚡","🌈","☕","🍕","🍺","🍷","🚗","✈️","🏠","🔔","📞","⚽","🎵","🐶","🐱","🌸","🍀","💡","⏰","🏆","✅","⚠️","💤","🎮","🛒","💪"];
+const EMO_RE=/\p{Extended_Pictographic}/u;
+let pend=null;
+const PH=32,PWMAX=128,PXMAX=2048;
+const GLCD=[0,0,0,0,0,62,91,79,91,62,62,107,79,107,62,28,62,124,62,28,24,60,126,60,24,28,87,125,87,28,28,94,127,94,28,0,24,60,24,0,255,231,195,231,255,0,24,36,24,0,255,231,219,231,255,48,72,58,6,14,38,41,121,41,38,64,127,5,5,7,64,127,5,37,63,90,60,231,60,90,127,62,28,28,8,8,28,28,62,127,20,34,127,34,20,95,95,0,95,95,6,9,127,1,127,0,102,137,149,106,96,96,96,96,96,148,162,255,162,148,8,4,126,4,8,16,32,126,32,16,8,8,42,28,8,8,28,42,8,8,30,16,16,16,16,12,30,12,30,12,48,56,62,56,48,6,14,62,14,6,0,0,0,0,0,0,0,95,0,0,0,7,0,7,0,20,127,20,127,20,36,42,127,42,18,35,19,8,100,98,54,73,86,32,80,0,8,7,3,0,0,28,34,65,0,0,65,34,28,0,42,28,127,28,42,8,8,62,8,8,0,128,112,48,0,8,8,8,8,8,0,0,96,96,0,32,16,8,4,2,62,81,73,69,62,0,66,127,64,0,114,73,73,73,70,33,65,73,77,51,24,20,18,127,16,39,69,69,69,57,60,74,73,73,49,65,33,17,9,7,54,73,73,73,54,70,73,73,41,30,0,0,20,0,0,0,64,52,0,0,0,8,20,34,65,20,20,20,20,20,0,65,34,20,8,2,1,89,9,6,62,65,93,89,78,124,18,17,18,124,127,73,73,73,54,62,65,65,65,34,127,65,65,65,62,127,73,73,73,65,127,9,9,9,1,62,65,65,81,115,127,8,8,8,127,0,65,127,65,0,32,64,65,63,1,127,8,20,34,65,127,64,64,64,64,127,2,28,2,127,127,4,8,16,127,62,65,65,65,62,127,9,9,9,6,62,65,81,33,94,127,9,25,41,70,38,73,73,73,50,3,1,127,1,3,63,64,64,64,63,31,32,64,32,31,63,64,56,64,63,99,20,8,20,99,3,4,120,4,3,97,89,73,77,67,0,127,65,65,65,2,4,8,16,32,0,65,65,65,127,4,2,1,2,4,64,64,64,64,64,0,3,7,8,0,32,84,84,120,64,127,40,68,68,56,56,68,68,68,40,56,68,68,40,127,56,84,84,84,24,0,8,126,9,2,24,164,164,156,120,127,8,4,4,120,0,68,125,64,0,32,64,64,61,0,127,16,40,68,0,0,65,127,64,0,124,4,120,4,120,124,8,4,4,120,56,68,68,68,56,252,24,36,36,24,24,36,36,24,252,124,8,4,4,8,72,84,84,84,36,4,4,63,68,36,60,64,64,32,124,28,32,64,32,28,60,64,48,64,60,68,40,16,40,68,76,144,144,144,124,68,100,84,76,68,0,8,54,65,0,0,0,119,0,0,0,65,54,8,0,2,1,2,4,2,60,38,35,38,60,30,161,161,97,18,58,64,64,32,122,56,84,84,85,89,33,85,85,121,65,34,84,84,120,66,33,85,84,120,64,32,84,85,121,64,12,30,82,114,18,57,85,85,85,89,57,84,84,84,89,57,85,84,84,88,0,0,69,124,65,0,2,69,125,66,0,1,69,124,64,125,18,17,18,125,240,40,37,40,240,124,84,85,69,0,32,84,84,124,84,124,10,9,127,73,50,73,73,73,50,58,68,68,68,58,50,74,72,72,48,58,65,65,33,122,58,66,64,32,120,0,157,160,160,125,61,66,66,66,61,61,64,64,64,61,60,36,255,36,36,72,126,73,67,102,43,47,252,47,43,255,9,41,246,32,192,136,126,9,3,32,84,84,121,65,0,0,68,125,65,48,72,72,74,50,56,64,64,34,122,0,122,10,10,114,125,13,25,49,125,38,41,41,47,40,38,41,41,41,38,48,72,77,64,32,56,8,8,8,8,8,8,8,8,56,47,16,200,172,186,47,16,40,52,250,0,0,123,0,0,8,20,42,20,34,34,20,42,20,8,85,0,85,0,85,170,85,170,85,170,255,85,255,85,255,0,0,0,255,0,16,16,16,255,0,20,20,20,255,0,16,16,255,0,255,16,16,240,16,240,20,20,20,252,0,20,20,247,0,255,0,0,255,0,255,20,20,244,4,252,20,20,23,16,31,16,16,31,16,31,20,20,20,31,0,16,16,16,240,0,0,0,0,31,16,16,16,16,31,16,16,16,16,240,16,0,0,0,255,16,16,16,16,16,16,16,16,16,255,16,0,0,0,255,20,0,0,255,0,255,0,0,31,16,23,0,0,252,4,244,20,20,23,16,23,20,20,244,4,244,0,0,255,0,247,20,20,20,20,20,20,20,247,0,247,20,20,20,23,20,16,16,31,16,31,20,20,20,244,20,16,16,240,16,240,0,0,31,16,31,0,0,0,31,20,0,0,0,252,20,0,0,240,16,240,16,16,255,16,255,20,20,20,255,20,16,16,16,31,0,0,0,0,240,16,255,255,255,255,255,240,240,240,240,240,255,255,255,0,0,0,0,0,255,255,15,15,15,15,15,56,68,68,56,68,252,74,74,74,52,126,2,2,6,6,2,126,2,126,2,99,85,73,65,99,56,68,68,60,4,64,126,32,30,32,6,2,126,2,2,153,165,231,165,153,28,42,73,42,28,76,114,1,114,76,48,74,77,77,48,48,72,120,72,48,188,98,90,70,61,62,73,73,73,0,126,1,1,1,126,42,42,42,42,42,68,68,95,68,68,64,81,74,68,64,64,68,74,81,64,0,0,255,1,3,224,128,255,0,0,8,8,107,107,8,54,18,54,36,54,6,15,9,15,6,0,0,24,24,0,0,0,16,16,0,48,64,255,1,1,0,31,1,1,30,0,25,29,23,18,0,60,60,60,60,0,0,0,0,0];
+
+// ---- Simulatore del pannello (anteprima animata) ----
+const GLY=[0o75557,0o26227,0o71747,0o71717,0o55711,0o74717,0o74757,0o71111,0o75757,0o75717,0o25755,0o65656,0o34443,0o65556,0o74647,0o74644,0o34553,0o55755,0o72227,0o11152,0o55655,0o44447,0o57755,0o65555,0o25552,0o65644,0o25563,0o65655,0o34216,0o72222,0o55557,0o55552,0o55775,0o55255,0o55222,0o71247,0o00700,0o02720,0o51245,0o00002,0o00024,0o22202,0o71202,0o02020,0o22000,0o11244];
+const CHS="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+%.,!?:'/";
+const PPS=[18,26,36,48,62,78,96,118,142,170];
+function fold(s){
+  let o="";
+  for(const ch of s.normalize("NFD").replace(/[\u0300-\u036f]/g,"")){
+    const c=ch.codePointAt(0);
+    if(c<32)continue;
+    if(c===0xA0)o+=" ";else if(c===0x2018||c===0x2019)o+="'";else if(c===0x2013||c===0x2014)o+="-";
+    else if(c<127)o+=ch;else o+="?";
+  }
+  return o;
+}
+let lyC=2,lyR=1,LW=64,LH=32,CELL=5;
+function resizeSim(){
+  LW=lyC*32;LH=lyR*32;CELL=Math.max(2,Math.min(6,Math.floor(340/LW)));
+  const c=$("pv");c.width=LW*CELL;c.height=LH*CELL;c.style.width=LW*CELL+"px";c.style.height=LH*CELL+"px";
+}
+function textSim(txt,col,big){
+  const d=fold(txt),sc=big?2:1,w=Math.max(1,d.length*6*sc),y0=(LH-8*sc)>>1,c=hexRGB(col)||0xFFFFFF,px=new Uint32Array(w*LH);
+  for(let k=0;k<d.length;k++){
+    const ch=d.charCodeAt(k);
+    for(let i=0;i<5;i++){const cb=GLCD[ch*5+i];
+      for(let j=0;j<8;j++)if(cb&(1<<j))
+        for(let a=0;a<sc;a++)for(let b=0;b<sc;b++){const X=k*6*sc+i*sc+a,Y=y0+j*sc+b;if(X<w&&Y<LH)px[Y*w+X]=c;}
+    }
+  }
+  return {w:w,frames:[px],img:false};
+}
+function imgSim(p){
+  if(!p.f24)p.f24=(p.frames||[p.px]).map(f=>{const a=new Uint32Array(f.length);for(let i=0;i<f.length;i++){const v=f[i];a[i]=v?(((((v>>11)&31)*255/31|0)<<16)|((((v>>5)&63)*255/63|0)<<8)|((v&31)*255/31|0)):0;}return a;});
+  return {w:p.w,frames:p.f24,img:true};
+}
+let sim=null,simT0=0;
+function simLoop(now){
+  requestAnimationFrame(simLoop);
+  const c=$("pv");if(!sim||$("pvbox").style.display==="none")return;
+  const x=c.getContext("2d"),bg=(k=>(((((k>>16)&255)*$("bgb").value/100|0)<<16)|((((k>>8)&255)*$("bgb").value/100|0)<<8)|((k&255)*$("bgb").value/100|0)))(hexRGB($("bg").value)),pps=PPS[(+$("mspd").value||5)-1];
+  const n=sim.frames.length,fix=sim.img&&$("ifx").value==="1",K=sim.img?lyR:1,ww=sim.w*K;
+  let t=now-simT0,x0,fr=0;
+  if(fix){const per=Math.max(1,+$("isec").value||6)*1000;t%=per;x0=(LW-ww)>>1;}
+  else{const per=(LW+ww)*1000/pps+400;t%=per;x0=LW-Math.floor(t*pps/1000);}
+  if(n>1)fr=Math.floor(t/Math.max(30,+$("ifd").value||100))%n;
+  const px=sim.frames[fr];
+  x.fillStyle="#000";x.fillRect(0,0,LW*CELL,LH*CELL);
+  const r=CELL*0.45;
+  for(let y=0;y<LH;y++)for(let i=0;i<LW;i++){
+    const col=i-x0;let v=0;
+    if(col>=0&&col<ww)v=sim.img?px[((y/K)|0)*sim.w+((col/K)|0)]:px[y*sim.w+col];
+    v=v||bg;
+    x.fillStyle="rgb("+((v>>16)&255)+","+((v>>8)&255)+","+(v&255)+")";
+    x.beginPath();x.arc(i*CELL+CELL/2,y*CELL+CELL/2,r,0,6.2832);x.fill();
+  }
+}
+requestAnimationFrame(simLoop);
+function showPv(){
+  const x=$("mt").value.trim();
+  if(pend)sim=imgSim(pend);
+  else if(x)sim=textSim(x,$("mc").value,$("ms").value=="2");
+  else sim=null;
+  simT0=performance.now();
+  $("pvbox").style.display=sim?"block":"none";
+  $("imgctl").style.display=pend?"grid":"none";
+  $("ifdw").style.display=pend&&(pend.frames||[]).length>1?"block":"none";
+}
+function toPx(cv,crisp,col){
+  const w=cv.width,d=cv.getContext("2d").getImageData(0,0,w,PH).data,px=new Uint16Array(w*PH);
+  for(let i=0;i<w*PH;i++){
+    let r=d[i*4],g=d[i*4+1],b=d[i*4+2];const a=d[i*4+3];
+    if(crisp){if(a<110){px[i]=0;continue;}}
+    else{r=r*a/255;g=g*a/255;b=b*a/255;}
+    let v=((r>>3)<<11)|((g>>2)<<5)|(b>>3);if(v===0&&(crisp||a>0))v=a>0?1:0;px[i]=v;
+  }
+  return px;
+}
+function textImg(txt,col,big){
+  const c=document.createElement("canvas");c.height=PH;
+  const fam="system-ui,'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+  const x=c.getContext("2d");
+  let fs=big?24:16,w;
+  for(;;){x.font="bold "+fs+"px "+fam;w=Math.ceil(x.measureText(txt).width)+4;if(w<=PWMAX||fs<=9)break;fs-=1;}
+  if(w>PWMAX)return null;
+  c.width=w;c.height=PH;
+  x.font="bold "+fs+"px "+fam;x.textBaseline="middle";x.fillStyle=col;x.fillText(txt,2,PH/2+1);
+  return {w:w,px:toPx(c,true)};
+}
+function imgFromFile(f){
+  return new Promise((ok,ko)=>{
+    const im=new Image(),u=URL.createObjectURL(f);
+    im.onload=()=>{
+      let w=Math.max(1,Math.round(im.width*PH/im.height)),h=PH;
+      if(w>PWMAX){w=PWMAX;h=Math.max(1,Math.round(im.height*PWMAX/im.width));}
+      const c=document.createElement("canvas");c.width=w;c.height=PH;
+      const x=c.getContext("2d");x.fillStyle="#000";x.fillRect(0,0,w,PH);
+      x.imageSmoothingQuality="high";x.drawImage(im,0,Math.floor((PH-h)/2),w,h);
+      URL.revokeObjectURL(u);ok({w:w,px:toPx(c,false)});
+    };
+    im.onerror=()=>ko(new Error("img"));im.src=u;
+  });
+}
+function lzw(min,data,n){
+  const out=new Uint8Array(n);let op=0;
+  const clear=1<<min,eoi=clear+1;let size=min+1,next=eoi+1,mask=(1<<size)-1;
+  const pre=new Uint16Array(4096),suf=new Uint8Array(4096),stk=new Uint8Array(4097);
+  let acc=0,nb=0,ip=0,prev=-1,first=0;
+  for(let i=0;i<clear;i++)suf[i]=i;
+  while(op<n){
+    while(nb<size){if(ip>=data.length)return out;acc|=data[ip++]<<nb;nb+=8;}
+    const code=acc&mask;acc>>=size;nb-=size;
+    if(code===clear){size=min+1;next=eoi+1;mask=(1<<size)-1;prev=-1;continue;}
+    if(code===eoi)break;
+    if(prev===-1){out[op++]=suf[code];prev=code;first=code;continue;}
+    let sp=0,cur=code;
+    if(code>=next){stk[sp++]=first;cur=prev;}
+    while(cur>=clear){stk[sp++]=suf[cur];cur=pre[cur];}
+    first=suf[cur];stk[sp++]=first;
+    if(next<4096){pre[next]=prev;suf[next]=first;next++;if((next&mask)===0&&size<12){size++;mask=(1<<size)-1;}}
+    while(sp>0&&op<n)out[op++]=stk[--sp];
+    prev=code;
+  }
+  return out;
+}
+// Decodifica GIF: elenco di {data:RGBA completo, d:ms}
+function gifDecode(buf){
+  const b=new Uint8Array(buf);
+  if(b[0]!==71||b[1]!==73||b[2]!==70)throw new Error("gif");
+  let p=6;const W=b[p]|(b[p+1]<<8),H=b[p+2]|(b[p+3]<<8),fl=b[p+4];p+=7;
+  let gct=null;if(fl&0x80){const n=2<<(fl&7);gct=b.subarray(p,p+n*3);p+=n*3;}
+  const cur=new Uint8ClampedArray(W*H*4),out=[];
+  let gce={d:100,t:-1,disp:0},pd=0,pr=null,saved=null;
+  while(p<b.length){
+    const c=b[p++];
+    if(c===0x3B)break;
+    if(c===0x21){
+      const l=b[p++];
+      if(l===0xF9){const f=b[p+1];gce={d:((b[p+2]|(b[p+3]<<8))*10)||100,t:(f&1)?b[p+4]:-1,disp:(f>>2)&7};}
+      let sz;while((sz=b[p++]))p+=sz;
+    }else if(c===0x2C){
+      const x0=b[p]|(b[p+1]<<8),y0=b[p+2]|(b[p+3]<<8),w=b[p+4]|(b[p+5]<<8),h=b[p+6]|(b[p+7]<<8),f=b[p+8];p+=9;
+      let ct=gct;if(f&0x80){const n=2<<(f&7);ct=b.subarray(p,p+n*3);p+=n*3;}
+      const min=b[p++];const parts=[];let tot=0,sz;
+      while((sz=b[p++])){parts.push(b.subarray(p,p+sz));tot+=sz;p+=sz;}
+      const data=new Uint8Array(tot);let o=0;parts.forEach(a=>{data.set(a,o);o+=a.length;});
+      // smaltimento del fotogramma precedente
+      if(pd===2&&pr){for(let y=pr[1];y<pr[1]+pr[3]&&y<H;y++)for(let x=pr[0];x<pr[0]+pr[2]&&x<W;x++)cur.fill(0,(y*W+x)*4,(y*W+x)*4+4);}
+      else if(pd===3&&saved)cur.set(saved);
+      if(gce.disp===3)saved=cur.slice();
+      const idx=lzw(min,data,w*h);
+      const rows=[];
+      if(f&0x40){for(const [s0,st] of [[0,8],[4,8],[2,4],[1,2]])for(let y=s0;y<h;y+=st)rows.push(y);}
+      else for(let y=0;y<h;y++)rows.push(y);
+      for(let r=0;r<h;r++){
+        const y=rows[r]+y0;if(y>=H)continue;
+        for(let x=0;x<w;x++){
+          const k=idx[r*w+x];if(k===gce.t||!ct)continue;
+          const X=x+x0;if(X>=W)continue;
+          const q=(y*W+X)*4;cur[q]=ct[k*3];cur[q+1]=ct[k*3+1];cur[q+2]=ct[k*3+2];cur[q+3]=255;
+        }
+      }
+      out.push({data:cur.slice(),d:gce.d});
+      pd=gce.disp;pr=[x0,y0,w,h];gce={d:100,t:-1,disp:0};
+    }else break;
+  }
+  return {W:W,H:H,frames:out};
+}
+async function gifFromFile(f){
+  const g=gifDecode(await f.arrayBuffer());
+  if(g.frames.length<2)return null;
+  let w=Math.max(1,Math.round(g.W*PH/g.H)),h=PH;
+  if(w>PWMAX){w=PWMAX;h=Math.max(1,Math.round(g.H*PWMAX/g.W));}
+  const maxN=Math.max(2,Math.min(64,Math.floor(PXMAX/w)));
+  const k=Math.ceil(g.frames.length/maxN);
+  const src=document.createElement("canvas");src.width=g.W;src.height=g.H;
+  const sx=src.getContext("2d");
+  const c=document.createElement("canvas");c.width=w;c.height=PH;const x=c.getContext("2d");
+  const frames=[];let dsum=0,cnt=0;
+  for(let i=0;i<g.frames.length;i+=k){
+    sx.putImageData(new ImageData(g.frames[i].data,g.W,g.H),0,0);
+    x.fillStyle="#000";x.fillRect(0,0,w,PH);x.imageSmoothingQuality="high";
+    x.drawImage(src,0,Math.floor((PH-h)/2),w,h);
+    frames.push(toPx(c,false));
+    let dd=0;for(let j=i;j<Math.min(i+k,g.frames.length);j++)dd+=g.frames[j].d;dsum+=dd;cnt++;
+  }
+  return {w:w,frames:frames,px:frames[0],fd:Math.max(30,Math.min(1000,Math.round(dsum/cnt)))};
+}
+function b64(px){
+  const by=new Uint8Array(px.length*2);
+  for(let i=0;i<px.length;i++){by[i*2]=px[i]&255;by[i*2+1]=px[i]>>8;}
+  let s="";for(let i=0;i<by.length;i+=8192)s+=String.fromCharCode.apply(null,by.subarray(i,i+8192));
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function updPv(){
+  const x=$("mt").value;
+  if(x&&EMO_RE.test(x)){pend=textImg(x,$("mc").value,$("ms").value=="2");if(!pend)say("mmsg",t("txt_long"),"err");else say("mmsg","");}
+  else if(!pend||!pend.file)pend=null;
+  showPv();
+}
+{const g=$("emo");EMO.forEach(e=>{const b=document.createElement("button");b.type="button";b.textContent=e;
+  b.onclick=()=>{const i=$("mt");const p=i.selectionStart??i.value.length;i.value=i.value.slice(0,p)+e+i.value.slice(p);i.focus();updPv();};g.appendChild(b);});}
+$("emot").onclick=()=>{const g=$("emo");g.style.display=g.style.display=="grid"?"none":"grid";};
+$("imgb").onclick=()=>$("imgf").click();
+$("imgf").onchange=async()=>{
+  const f=$("imgf").files[0];if(!f)return;
+  try{
+    let r=null;
+    if(f.type==="image/gif"){try{r=await gifFromFile(f);}catch(e){r=null;}}
+    if(!r)r=await imgFromFile(f);
+    r.file=true;pend=r;if(editIdx<0)endEdit(true);
+    $("ifd").value=r.fd||100;$("ifdv").textContent=$("ifd").value;
+    $("ifx").value=r.w<=32?"1":"0";
+    showPv();say("mmsg","");
+  }catch(e){say("mmsg",t("s_badimg"),"err");}
+  $("imgf").value="";
+};
+$("ifd").oninput=()=>{$("ifdv").textContent=$("ifd").value;};
+$("mt").oninput=updPv;$("mc").oninput=updPv;$("ms").onchange=updPv;
+$("bgb").oninput=()=>{$("bgbv").textContent=$("bgb").value;};
+$("bgr").onclick=()=>{$("bg").value="#000000";};
+let editIdx=-1;
+function startEdit(m,i){
+  editIdx=i;pend=null;
+  $("mt").value=m.t;$("mc").value=m.c;$("ms").value=String(m.s||2);
+  updPv();
+  if(m.w){$("ifx").value=m.x?"1":"0";$("isec").value=m.u||6;}
+  $("madd").textContent=t("save_edit");$("mcancel").style.display="block";
+  $("mt").scrollIntoView({behavior:"smooth",block:"center"});$("mt").focus();
+}
+async function startEditImg(m,i){
+  try{
+    const fr=[];
+    for(let f=0;f<(m.n||1);f++){const r=await fetch("/api/msg/raw?i="+i+"&f="+f);if(!r.ok)throw new Error("raw");const u=new Uint8Array(await r.arrayBuffer()),a=new Uint16Array(u.length>>1);for(let k=0;k<a.length;k++)a[k]=u[2*k]|(u[2*k+1]<<8);fr.push(a);}
+    editIdx=i;pend={w:m.w,frames:fr,px:fr[0],file:true,fd:m.d};
+    $("mt").value="";$("ifd").value=m.d;$("ifdv").textContent=m.d;$("ifx").value=m.x?"1":"0";$("isec").value=m.u||6;
+    showPv();
+    $("madd").textContent=t("save_edit");$("mcancel").style.display="block";
+    say("mmsg","Puoi cambiare tempi e modo, oppure caricare un'altra immagine/emoji al suo posto, poi premi Salva modifica.","ok");
+    $("pvbox").scrollIntoView({behavior:"smooth",block:"center"});
+  }catch(e){say("mmsg","Impossibile leggere l'immagine dal pannello","err");}
+}
+function endEdit(keepForm){
+  editIdx=-1;$("madd").textContent=t("add_msg");$("mcancel").style.display="none";
+  if(!keepForm){$("mt").value="";pend=null;showPv();}
+}
+$("mcancel").onclick=()=>endEdit();
 $("madd").onclick=async()=>{
-  const x=$("mt").value.trim();if(!x){say("mmsg",t("enter_msg"),"err");return;}
-  try{await post("/api/msg/add",{text:x,color:$("mc").value,size:$("ms").value});
-    $("mt").value="";say("mmsg",t("msg_added"),"ok");load();}
+  const x=$("mt").value.trim();
+  if(pend){
+    try{
+      const fr=pend.frames||[pend.px],fsz=pend.w*PH*2,all=new Uint8Array(fsz*fr.length);
+      fr.forEach((px,k)=>{for(let i=0;i<px.length;i++){all[k*fsz+i*2]=px[i]&255;all[k*fsz+i*2+1]=px[i]>>8;}});
+      const CH=3072,tc=Math.ceil(all.length/CH);
+      for(let k=0;k<tc;k++){
+        say("mmsg",t("img_item",pend.w)+" "+(k+1)+"/"+tc);
+        const sl=all.subarray(k*CH,Math.min(all.length,(k+1)*CH));
+        let s="";for(let i=0;i<sl.length;i+=8192)s+=String.fromCharCode.apply(null,sl.subarray(i,i+8192));
+        const o={w:pend.w,n:fr.length,c:k,t:tc,d:btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),fd:$("ifd").value,fix:$("ifx").value,sec:$("isec").value,txt:pend.file?"":x,col:$("mc").value,sz:$("ms").value};
+        if(editIdx>=0)o.rep=editIdx;
+        await post("/api/msg/img",o);
+      }
+      const ed=editIdx>=0;pend=null;$("mt").value="";endEdit();showPv();say("mmsg",t(ed?"msg_saved":"img_added"),"ok");load();}
+    catch(e){say("mmsg",e.message,"err");}
+    return;
+  }
+  if(!x){say("mmsg",t("enter_msg"),"err");return;}
+  try{
+    if(editIdx>=0){await post("/api/msg/edit",{i:editIdx,text:x,color:$("mc").value,size:$("ms").value});endEdit();say("mmsg",t("msg_saved"),"ok");}
+    else{await post("/api/msg/add",{text:x,color:$("mc").value,size:$("ms").value});$("mt").value="";showPv();say("mmsg",t("msg_added"),"ok");}
+    load();}
   catch(e){say("mmsg",e.message,"err");}
 };
+
+resizeSim();
 async function save(){
   await post("/api/config",{lang:$("lang").value,units:$("units").value,fmt:$("fmt").value,br:$("br").value,auto:$("auto").checked?"1":"0",ap:$("ap").checked?"1":"0",
     non:$("non").checked?"1":"0",nst:mn($("nst").value),nen:mn($("nen").value),nbr:$("nbr").value,
-    spd:$("spd").value,trspd:$("trspd").value,mspd:$("mspd").value,tsec:$("tsec").value,wsec:$("wsec").value,csec:$("csec").value,
+    spd:$("spd").value,trspd:$("trspd").value,mspd:$("mspd").value,tsec:$("tsec").value,bg:$("bg").value,bgb:$("bgb").value,wsec:$("wsec").value,csec:$("csec").value,
     cst:$("cst").value,cfn:$("cfn").value,ccu:$("ccu").checked?"1":"0",cc1:$("cc1").value,cc2:$("cc2").value,cc3:$("cc3").value});
 }
 $("f").onsubmit=async e=>{

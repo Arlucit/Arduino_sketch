@@ -20,6 +20,9 @@ Orologio a blocchi Tetris per **ESP32 WROOM** e pannello **HUB75 64×32**, con m
 - **Riavvio dalla pagina web** (senza perdere il WiFi) e **hotspot di emergenza** `TetrisClock` (password `tetrisclock`, indirizzo `192.168.4.1`) attivabile dalla pagina; si accende da solo se il WiFi di casa manca per più di un minuto
 - Pagina web compressa e server HTTP a più connessioni, per risposte rapide; in alto mostra il tempo di risposta e la memoria libera
 - **7 stili di orologio in piu** (oltre al Tetris, che resta lo stile 0): cifre grandi, sette segmenti, con secondi, analogico, minimale, analogico piccolo, a tutto schermo. Si scelgono dalla pagina web con miniature e simulazione dal vivo, con 4 caratteri e colori personalizzabili
+- **Emoji e immagini** nei messaggi, anche GIF animate (tempo per fotogramma, scorrimento o fisso), con anteprima animata nella pagina web; i messaggi si possono modificare
+- **Sfondo** a colore con luminosita' indipendente
+- **Vista live** `http://tetrisclock.local/live`: il pannello animato su un monitor o sul telefono (schermo intero con un tocco; usa un po' di memoria finche' e' aperta)
 - **Aggiornamento dal browser (OTA)**: la pagina web controlla da sola su GitHub se c'e una versione nuova e la installa con un clic; si puo anche caricare un `.bin` a mano
 - **Wi-Fi piu stabile**: si collega all'access point col segnale migliore
 - Installazione da browser con un clic (ESP Web Tools)
@@ -163,7 +166,8 @@ Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Versione | Novita |
 |---|---|
+| 1.3.0 | Emoji, immagini e GIF animate nei messaggi, modifica e anteprima dei messaggi, colore di sfondo, vista live `/live`. Nuovo schema partizioni (app 1,5 MB, 896 KB per le immagini) |
 | 1.2.0 | 7 stili di orologio, aggiornamento OTA dal browser, Wi-Fi sul segnale migliore. Schema partizioni "Minimal SPIFFS" (con OTA) |
 | 1.1.0 | Versione precedente (aggiornabile solo via USB) |
 
-**Nota:** dalla 1.2.0 serve lo schema partizioni *Minimal SPIFFS (1.9MB APP with OTA)*. Il primo passaggio dalla 1.1.0 va fatto via USB con la pagina di installazione. Alimenta il pannello con un alimentatore 5 V dedicato (almeno 4 A): con la sola USB la scheda va in brownout.
+**Nota:** dalla 1.3.0 lo schema delle partizioni è quello del file `partitions.csv` (nella cartella dello sketch). Il passaggio dalla 1.1.0 o dalla 1.2.0 alla 1.3.0 va fatto via USB con la pagina di installazione, perché cambia la mappa della flash. Alimenta il pannello con un alimentatore 5 V dedicato (almeno 4 A): con la sola USB la scheda va in brownout.

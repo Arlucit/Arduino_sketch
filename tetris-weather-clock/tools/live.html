@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tetris Clock - Live</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#st{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#9aa3b2;font-size:15px;transition:opacity .6s;pointer-events:none}
+</style></head><body>
+<canvas id="c"></canvas><div id="st"></div>
+<script>
+let NW=64,NH=32;const it=(navigator.language||"").toLowerCase().startsWith("it");
+const TX={hint:it?"Tocca per schermo intero":"Tap for full screen",off:it?"Connessione persa… riprovo":"Connection lost… retrying"};
+const grid=new URLSearchParams(location.search).get("grid")!=="0";
+const cv=document.getElementById("c"),x=cv.getContext("2d"),st=document.getElementById("st");
+let cur=null,prev=null,q=[],seq=0,acc=0,last=0,ok=false,hintT=0;
+function say(t,fade){st.textContent=t;st.style.opacity=t?1:0;clearTimeout(hintT);if(fade)hintT=setTimeout(()=>{st.style.opacity=0;},3500);}
+function size(){const d=devicePixelRatio||1;cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);}
+addEventListener("resize",size);size();
+function dec(b){
+  const T=NW*NH,s=atob(b),a=new Uint16Array(T);let p=0,o=0;
+  while(o<T&&p<s.length){
+    const c=s.charCodeAt(p++);
+    if(c<128){for(let k=0;k<=c&&o<T;k++){a[o++]=s.charCodeAt(p)|(s.charCodeAt(p+1)<<8);p+=2;}}
+    else{const v=s.charCodeAt(p)|(s.charCodeAt(p+1)<<8);p+=2;for(let k=0;k<c-126&&o<T;k++)a[o++]=v;}
+  }
+  return a;
+}
+async function poll(){
+  try{
+    const ac=new AbortController(),to=setTimeout(()=>ac.abort(),3000);
+    let r;try{r=await fetch("/api/frames?s="+seq,{cache:"no-store",signal:ac.signal});if(!r.ok)throw 0;
+      var L=(await r.text()).split("\n");}finally{clearTimeout(to);}
+    const h=L[0].split(" "),ns=+h[0],n=+h[1];
+    const w=+h[3]||32,hh=+h[4]||32;
+    if(w!==NW||hh!==NH){NW=w;NH=hh;q=[];prev=null;cur=null;}
+    if(ns<seq){q=[];prev=null;}
+    for(let i=0;i<n;i++){const f=L[i+1]==="="&&prev?prev:dec(L[i+1]);prev=f;q.push(f);}
+    seq=ns;
+    if(!ok){ok=true;say(TX.hint,true);}
+    setTimeout(poll,150);
+  }catch(e){ok=false;say(TX.off);setTimeout(poll,1000);}
+}
+function draw(){
+  const W=cv.width,H=cv.height,c=Math.min(W/NW,H/NH),ox=(W-c*NW)/2,oy=(H-c*NH)/2;
+  x.fillStyle="#000";x.fillRect(0,0,W,H);
+  if(!cur||cur.length!==NW*NH){return;}
+  const rad=c*(grid?0.44:0.5);
+  for(let j=0;j<NH;j++)for(let i=0;i<NW;i++){
+    const v=cur[j*NW+i],r=((v>>11)&31)*255/31|0,g=((v>>5)&63)*255/63|0,b=(v&31)*255/31|0;
+    x.fillStyle="rgb("+r+","+g+","+b+")";
+    if(grid){x.beginPath();x.arc(ox+(i+.5)*c,oy+(j+.5)*c,rad,0,6.2832);x.fill();}
+    else x.fillRect(ox+i*c,oy+j*c,Math.ceil(c),Math.ceil(c));
+  }
+}
+function tick(t){
+  const dt=Math.min(t-last,200);last=t;acc+=dt;
+  if(!cur&&q.length)cur=q.shift();
+  while(acc>=66&&q.length){cur=q.shift();acc-=66;}
+  if(q.length>8){cur=q[q.length-1];q=[];}  // recupera se resta indietro
+  if(acc>132)acc=66;
+  draw();requestAnimationFrame(tick);
+}
+requestAnimationFrame(t=>{last=t;tick(t);});poll();
+async function wl(){try{if(navigator.wakeLock)await navigator.wakeLock.request("screen");}catch(e){}}
+wl();document.addEventListener("visibilitychange",()=>{if(!document.hidden)wl();});
+document.addEventListener("click",()=>{
+  if(document.fullscreenElement)document.exitFullscreen();
+  else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
+});
+</script></body></html>

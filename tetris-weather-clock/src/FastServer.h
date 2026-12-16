@@ -56,6 +56,26 @@ class FastServer {
   }
   void send(int code, const char *type, const char *body) { send(code, type, String(body)); }
 
+  void sendRaw(int code, const char *type, const char *data, size_t len) {
+    if (!req) return;
+    httpd_resp_set_status(req, statusText(code));
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_send(req, data, len);
+  }
+  // risposta a pezzi (per non tenere in memoria tutto il testo)
+  void chunkBegin(const char *type) {
+    if (!req) return;
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  }
+  void chunk(const char *data, size_t len) {
+    if (req) httpd_resp_send_chunk(req, data, len);
+  }
+  void chunkEnd() {
+    if (req) httpd_resp_send_chunk(req, nullptr, 0);
+  }
+
   void sendGz(const uint8_t *data, unsigned len) {
     if (!req) return;
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -177,9 +197,9 @@ class FastServer {
       s->req = nullptr;
       return ESP_OK;
     }
-    // corpo (POST, form urlencoded), massimo 2 KB
+    // corpo (POST, form urlencoded), massimo 6 KB (le immagini arrivano a pezzi da 3 KB)
     if (r->method == HTTP_POST && r->content_len > 0) {
-      size_t n = r->content_len > 2048 ? 2048 : r->content_len;
+      size_t n = r->content_len > 6144 ? 6144 : r->content_len;
       char *buf = (char *)malloc(n + 1);
       if (buf) {
         size_t got = 0;

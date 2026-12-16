@@ -22,6 +22,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <Update.h>
+#include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <Adafruit_GFX.h>
@@ -31,6 +32,7 @@
 #include "TetrisEngine.h"
 #include "TextUtil.h"
 #include "clock64.h"
+#include "LiveUI.h"
 #include "FastServer.h"
 #include "WebUI.h"
 
@@ -57,7 +59,7 @@
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.2.0"
+#define FW_VER "1.3.0"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -92,6 +94,8 @@ struct Settings {
   uint8_t clkFont = 0;            // carattere delle cifre (stili digitali)
   bool clkCust = false;           // colori personalizzati
   uint32_t clkC[3] = {0xFFFFFF, 0x32D0FF, 0xFF5A5A};
+  uint32_t bg = 0;                // colore di sfondo (dove le pagine sono nere)
+  uint8_t bgBr = 100;             // luminosita' dello sfondo, 0..100 %
 };
 
 struct CityCfg {
@@ -105,7 +109,22 @@ struct MsgCfg {
   String disp;  // testo mostrato (solo ASCII)
   uint32_t rgb = 0xFFFFFF;
   uint8_t size = 1;  // 1 = piccolo, 2 = grande
+  uint32_t id = 0;   // numero del file immagine (/m<id>.bin su LittleFS)
+  uint16_t iw = 0;   // larghezza immagine (0 = messaggio di testo)
+  uint8_t nf = 1;    // numero fotogrammi (GIF animata se > 1)
+  uint16_t fd = 100; // ms per fotogramma
+  uint8_t fix = 0;   // 1 = ferma al centro (non scorre)
+  uint16_t sec = 6;  // secondi di permanenza se ferma
 };
+#define IMG_WMAX 128    // larghezza massima di un'immagine (altezza sempre 32)
+#define IMG_PXMAX 2048  // larghezza x fotogrammi, al massimo (128 KB per immagine)
+struct ImgCache {  // fotogramma corrente di un'immagine (una per pagina)
+  uint32_t id = 0;
+  int fr = -1;
+  uint8_t *buf = nullptr;
+  size_t cap = 0;
+};
+
 
 struct Weather {
   bool valid = false;
@@ -273,6 +292,14 @@ void saveMsgs() {
     o["t"] = msgs[i].text;
     o["c"] = msgs[i].rgb;
     o["s"] = msgs[i].size;
+    if (msgs[i].iw) {
+      o["w"] = msgs[i].iw;
+      o["i"] = msgs[i].id;
+      o["n"] = msgs[i].nf;
+      o["d"] = msgs[i].fd;
+      o["x"] = msgs[i].fix;
+      o["u"] = msgs[i].sec;
+    }
   }
   String out;
   serializeJson(d, out);
@@ -304,6 +331,8 @@ void loadSettings() {
   cfg.clkC[0] = prefs.getUInt("cc1", 0xFFFFFF);
   cfg.clkC[1] = prefs.getUInt("cc2", 0x32D0FF);
   cfg.clkC[2] = prefs.getUInt("cc3", 0xFF5A5A);
+  cfg.bg = prefs.getUInt("bg", 0) & 0xFFFFFF;
+  cfg.bgBr = constrain((int)prefs.getUChar("bgb", 100), 0, 100);
 
   nCity = 0;
   String cj = prefs.getString("cities", "");
@@ -338,6 +367,20 @@ void loadSettings() {
         msgs[nMsg].text = o["t"] | "";
         msgs[nMsg].rgb = o["c"] | 0xFFFFFFu;
         msgs[nMsg].size = constrain((int)(o["s"] | 1), 1, 2);
+        msgs[nMsg].iw = o["w"] | 0;
+        if (msgs[nMsg].iw) {  // immagine: il file deve esistere
+          msgs[nMsg].id = o["i"] | 0;
+          msgs[nMsg].nf = constrain((int)(o["n"] | 1), 1, 64);
+          msgs[nMsg].fd = constrain((int)(o["d"] | 100), 30, 5000);
+          msgs[nMsg].fix = o["x"] | 0;
+          msgs[nMsg].sec = constrain((int)(o["u"] | 6), 1, 120);
+          char fn[24];
+          snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)msgs[nMsg].id);
+          msgs[nMsg].disp = "[img]";
+          if (msgs[nMsg].iw > IMG_WMAX || !LittleFS.exists(fn)) continue;
+          nMsg++;
+          continue;
+        }
         foldMsg(msgs[nMsg]);
         if (msgs[nMsg].disp.length() > 0) nMsg++;
       }
@@ -368,6 +411,8 @@ void saveSettings() {
   prefs.putUInt("cc1", cfg.clkC[0]);
   prefs.putUInt("cc2", cfg.clkC[1]);
   prefs.putUInt("cc3", cfg.clkC[2]);
+  prefs.putUInt("bg", cfg.bg);
+  prefs.putUChar("bgb", cfg.bgBr);
 }
 
 // ===================== Meteo (task su core 0) =====================
@@ -1223,10 +1268,47 @@ void paintForecast(const Weather &w, uint32_t t) {
 uint32_t msgDurationMs(int i) {
   uint32_t wpx = 0;
   xSemaphoreTake(mtx, portMAX_DELAY);
-  if (i >= 0 && i < nMsg) wpx = (uint32_t)msgs[i].disp.length() * 6u * msgs[i].size;
+  if (i >= 0 && i < nMsg) {
+    if (msgs[i].iw && msgs[i].fix) {
+      uint32_t ms = (uint32_t)msgs[i].sec * 1000u;
+      xSemaphoreGive(mtx);
+      return ms;
+    }
+    wpx = msgs[i].iw ? msgs[i].iw : (uint32_t)msgs[i].disp.length() * 6u * msgs[i].size;
+  }
   xSemaphoreGive(mtx);
   if (wpx == 0) return 0;
   return (uint32_t)(PANEL_W + wpx) * 1000u / msgPps() + 400;
+}
+
+// ----- Immagini ed emoji: un fotogramma alla volta dal file su LittleFS (RGB565, 32 righe) -----
+static ImgCache icA, icB;  // una per pagina (durante lo scorrimento ce ne sono due)
+static uint32_t imgLast = 0;
+
+static void imgFree() {
+  free(icA.buf); icA = ImgCache();
+  free(icB.buf); icB = ImgCache();
+}
+
+static bool imgLoad(ImgCache &c, const MsgCfg &m, int fr) {
+  size_t fs = (size_t)m.iw * 64;
+  if (c.buf && c.cap < fs) { free(c.buf); c.buf = nullptr; c.id = 0; c.fr = -1; }
+  if (!c.buf) {
+    c.buf = (uint8_t *)malloc(fs);
+    c.cap = fs;
+    c.id = 0;
+    c.fr = -1;
+    if (!c.buf) return false;
+  }
+  if (c.id == m.id && c.fr == fr) return true;
+  char fn[24];
+  snprintf(fn, sizeof(fn), "/m%u.bin", (unsigned)m.id);
+  File f = LittleFS.open(fn, "r");
+  if (!f) return false;
+  bool ok = f.seek((size_t)fr * fs) && f.read(c.buf, fs) == fs;
+  f.close();
+  if (ok) { c.id = m.id; c.fr = fr; }
+  return ok;
 }
 
 void paintMsg(int i, uint32_t el) {
@@ -1237,6 +1319,22 @@ void paintMsg(int i, uint32_t el) {
   if (ok) m = msgs[i];
   xSemaphoreGive(mtx);
   if (!ok) return;
+  if (m.iw) {
+    imgLast = millis();
+    ImgCache &c = (g == &cvB) ? icB : icA;
+    int fr = m.nf > 1 ? (int)((el / m.fd) % m.nf) : 0;
+    if (!imgLoad(c, m, fr)) return;
+    int x0 = m.fix ? (PANEL_W - (int)m.iw) / 2 : PANEL_W - (int)(el * msgPps() / 1000u);
+    for (int y = 0; y < PANEL_H; y++)
+      for (int x = 0; x < PANEL_W; x++) {
+        int sx = x - x0;
+        if (sx < 0 || sx >= (int)m.iw) continue;
+        const uint8_t *p = c.buf + ((size_t)y * m.iw + sx) * 2;
+        uint16_t v = p[0] | (p[1] << 8);
+        if (v) g->drawPixel(x, y, v);
+      }
+    return;
+  }
   int x = PANEL_W - (int)(el * msgPps() / 1000u);
   g->setTextSize(m.size);
   g->setTextWrap(false);
@@ -1244,6 +1342,140 @@ void paintMsg(int i, uint32_t el) {
   g->setCursor(x, (PANEL_H - 8 * m.size) / 2);
   g->print(m.disp);
   g->setTextSize(1);
+}
+
+// ===================== Sfondo, schermo finale e vista live =====================
+// Le pagine si disegnano sempre in un canvas: i pixel neri diventano il colore di sfondo,
+// poi il canvas va sul pannello (e, se qualcuno guarda /live, in un piccolo archivio circolare).
+static uint16_t bgColor() {
+  uint32_t v = cfg.bg;
+  int r = ((v >> 16) & 255) * cfg.bgBr / 100, gg = ((v >> 8) & 255) * cfg.bgBr / 100, b = (v & 255) * cfg.bgBr / 100;
+  return RGB(r, gg, b);
+}
+
+#define LF 3  // fotogrammi dell'archivio live (l'ultimo scritto non si legge)
+static uint16_t *liveRing = nullptr;
+static uint32_t liveSeq = 0, liveUntil = 0, liveLast = 0;
+static portMUX_TYPE liveMux = portMUX_INITIALIZER_UNLOCKED;
+
+static uint16_t *liveBegin() {
+  uint32_t m = millis();
+  if (!liveRing || (int32_t)(liveUntil - m) <= 0 || m - liveLast < 66) return nullptr;
+  liveLast = m;
+  return liveRing + (size_t)((liveSeq + 1) % LF) * PANEL_W * PANEL_H;
+}
+static void liveEnd() {
+  portENTER_CRITICAL(&liveMux);
+  liveSeq++;
+  portEXIT_CRITICAL(&liveMux);
+}
+
+// src = pagina (canvas 64x32); off > 0: scorrimento verso sinistra con "src2" che entra da destra
+static void presentFrame(const uint16_t *a, const uint16_t *b = nullptr, int off = 0) {
+  const uint16_t bg = bgColor();
+  uint16_t *lv = liveBegin();
+  for (int y = 0; y < PANEL_H; y++)
+    for (int x = 0; x < PANEL_W; x++) {
+      uint16_t c;
+      if (b) {
+        int sx = x + off;
+        c = sx < PANEL_W ? a[y * PANEL_W + sx] : b[y * PANEL_W + sx - PANEL_W];
+      } else c = a[y * PANEL_W + x];
+      if (!c) c = bg;
+      display->drawPixel(x, y, c);
+      if (lv) lv[y * PANEL_W + x] = c;
+    }
+  if (lv) liveEnd();
+  flip();
+}
+
+static const char B64T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+struct LiveEnc {  // RLE + base64 a pezzi, senza buffer grandi
+  char out[512];
+  int no = 0;
+  uint8_t t[3];
+  int nt = 0;
+  void flush() { if (no) { server.chunk(out, no); no = 0; } }
+  void put(uint8_t b) {
+    t[nt++] = b;
+    if (nt == 3) {
+      uint32_t v = (t[0] << 16) | (t[1] << 8) | t[2];
+      out[no++] = B64T[(v >> 18) & 63]; out[no++] = B64T[(v >> 12) & 63]; out[no++] = B64T[(v >> 6) & 63]; out[no++] = B64T[v & 63];
+      nt = 0;
+      if (no > 500) flush();
+    }
+  }
+  void fin() {
+    if (nt == 2) {
+      uint32_t v = (t[0] << 16) | (t[1] << 8);
+      out[no++] = B64T[(v >> 18) & 63]; out[no++] = B64T[(v >> 12) & 63]; out[no++] = B64T[(v >> 6) & 63]; out[no++] = '=';
+    } else if (nt == 1) {
+      uint32_t v = t[0] << 16;
+      out[no++] = B64T[(v >> 18) & 63]; out[no++] = B64T[(v >> 12) & 63]; out[no++] = '='; out[no++] = '=';
+    }
+    nt = 0;
+  }
+  // serie: byte < 128 = (n+1) pixel letterali; byte >= 128 = (n-126) pixel uguali
+  void rle(const uint16_t *p, int N) {
+    int i = 0;
+    while (i < N) {
+      int r = 1;
+      while (i + r < N && p[i + r] == p[i] && r < 129) r++;
+      if (r >= 2) {
+        put(128 + (r - 2)); put(p[i] & 255); put(p[i] >> 8);
+        i += r;
+      } else {
+        int st = i, c = 0;
+        while (i < N && c < 128 && !(i + 1 < N && p[i + 1] == p[i])) { i++; c++; }
+        put(c - 1);
+        for (int k = 0; k < c; k++) { put(p[st + k] & 255); put(p[st + k] >> 8); }
+      }
+    }
+  }
+};
+
+void handleFrames() {
+  liveUntil = millis() + 4000;
+  if (!liveRing) {
+    if (ESP.getFreeHeap() < 70000) { server.send(503, "text/plain", "memoria"); return; }
+    liveRing = (uint16_t *)malloc((size_t)LF * PANEL_W * PANEL_H * 2);
+    if (!liveRing) { server.send(503, "text/plain", "memoria"); return; }
+    liveSeq = 0;
+  }
+  const int N = PANEL_W * PANEL_H;
+  uint16_t *cu = (uint16_t *)malloc(N * 2), *pv = (uint16_t *)malloc(N * 2);
+  if (!cu || !pv) { free(cu); free(pv); server.send(503, "text/plain", "memoria"); return; }
+  uint32_t since = strtoul(server.arg("s").c_str(), nullptr, 10);
+  uint32_t seq;
+  portENTER_CRITICAL(&liveMux);
+  seq = liveSeq;
+  portEXIT_CRITICAL(&liveMux);
+  uint32_t oldest = seq >= (uint32_t)(LF - 1) ? seq - (LF - 1) + 1 : 1;
+  uint32_t from = since + 1;
+  if (since > seq || from < oldest) from = oldest;
+  int n = seq >= from ? (int)(seq - from + 1) : 0;
+  char hd[48];
+  int hl = snprintf(hd, sizeof(hd), "%u %d 66 %d %d\n", (unsigned)seq, n, PANEL_W, PANEL_H);
+  server.chunkBegin("text/plain");
+  server.chunk(hd, hl);
+  LiveEnc *e = new LiveEnc();
+  bool have = false;
+  for (uint32_t k = from; k <= seq && n > 0; k++) {
+    portENTER_CRITICAL(&liveMux);
+    memcpy(cu, liveRing + (size_t)(k % LF) * N, N * 2);
+    portEXIT_CRITICAL(&liveMux);
+    if (have && memcmp(cu, pv, N * 2) == 0) e->out[e->no++] = '=';  // uguale al precedente
+    else e->rle(cu, N);
+    e->fin();
+    e->out[e->no++] = '\n';
+    memcpy(pv, cu, N * 2);
+    have = true;
+  }
+  e->flush();
+  delete e;
+  server.chunkEnd();
+  free(cu);
+  free(pv);
 }
 
 // ===================== Luminosita' =====================
@@ -1323,8 +1555,21 @@ void handleStatus() {
     o["t"] = msgs[i].text;
     o["c"] = hx;
     o["s"] = msgs[i].size;
+    if (msgs[i].iw) {
+      o["w"] = msgs[i].iw;
+      o["n"] = msgs[i].nf;
+      o["d"] = msgs[i].fd;
+      o["x"] = msgs[i].fix;
+      o["u"] = msgs[i].sec;
+    }
   }
   JsonObject c = d["cfg"].to<JsonObject>();
+  {
+    char hx[10];
+    snprintf(hx, sizeof(hx), "#%06X", (unsigned)(cfg.bg & 0xFFFFFF));
+    c["bg"] = hx;
+    c["bgb"] = cfg.bgBr;
+  }
   c["f"] = cfg.fahrenheit;
   c["h12"] = cfg.h12;
   c["br"] = cfg.brightness;
@@ -1385,6 +1630,11 @@ void handleConfig() {
       String v = server.arg(kn[i]);
       if (v.length() == 7 && v[0] == '#') cfg.clkC[i] = strtoul(v.c_str() + 1, nullptr, 16) & 0xFFFFFF;
     }
+  }
+  if (server.hasArg("bgb")) cfg.bgBr = constrain(server.arg("bgb").toInt(), 0, 100);
+  if (server.hasArg("bg")) {
+    String bg = server.arg("bg");
+    if (bg.length() == 7 && bg[0] == '#') cfg.bg = strtoul(bg.c_str() + 1, nullptr, 16) & 0xFFFFFF;
   }
   if (server.hasArg("lang")) {
     uint8_t nl = constrain(server.arg("lang").toInt(), 0, LANG_N - 1);
@@ -1518,6 +1768,8 @@ void handleMsgAdd() {
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
+static void imgFile(uint32_t id, char *fn, size_t n) { snprintf(fn, n, "/m%u.bin", (unsigned)id); }
+
 void handleMsgDel() {
   int i = server.arg("i").toInt();
   xSemaphoreTake(mtx, portMAX_DELAY);
@@ -1526,9 +1778,240 @@ void handleMsgDel() {
     server.send(400, "text/plain", "s_nomsg");
     return;
   }
+  if (msgs[i].iw) {
+    char fn[24];
+    imgFile(msgs[i].id, fn, sizeof(fn));
+    LittleFS.remove(fn);
+  }
   for (int k = i; k < nMsg - 1; k++) msgs[k] = msgs[k + 1];
   nMsg--;
   msgs[nMsg] = MsgCfg();
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// Caricamento immagine: i byte (tutti i fotogrammi in fila, RGB565 little endian) arrivano a pezzi in base64
+static int b64v(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+' || c == '-') return 62;
+  if (c == '/' || c == '_') return 63;
+  return -1;
+}
+static int upW = 0, upN = 0, upGot = 0;
+static size_t upBytes = 0;
+static void upAbort() {
+  LittleFS.remove("/up.bin");
+  upW = upN = upGot = 0;
+  upBytes = 0;
+}
+
+void handleMsgImg() {
+  int w = server.arg("w").toInt();
+  int n = constrain(server.arg("n").toInt(), 1, 64);
+  int c = server.arg("c").toInt(), tc = server.arg("t").toInt();
+  String d = server.arg("d");
+  if (w < 1 || w > IMG_WMAX || w * n > IMG_PXMAX || c < 0 || c >= tc || d.length() < 4) {
+    upAbort();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  int rep = server.hasArg("rep") ? server.arg("rep").toInt() : -1;
+  if (nMsg >= MAXM && rep < 0) {
+    upAbort();
+    server.send(400, "text/plain", "s_maxmsg");
+    return;
+  }
+  const size_t total = (size_t)w * 64 * n;
+  if (c == 0) {
+    upAbort();
+    if (total + 8192 > LittleFS.totalBytes() - LittleFS.usedBytes()) {  // manca posto: si libera quello della sostituzione
+      size_t freed = 0;
+      if (rep >= 0 && rep < nMsg && msgs[rep].iw) freed = (size_t)msgs[rep].iw * 64 * msgs[rep].nf;
+      if (total + 8192 > LittleFS.totalBytes() - LittleFS.usedBytes() + freed) {
+        server.send(400, "text/plain", "s_imgfull");
+        return;
+      }
+    }
+    upW = w;
+    upN = n;
+    upGot = 0;
+    upBytes = 0;
+  }
+  if (c != upGot || w != upW || n != upN) {
+    upAbort();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  File fl = LittleFS.open("/up.bin", c == 0 ? "w" : "a");
+  if (!fl) {
+    upAbort();
+    server.send(500, "text/plain", "s_badimg");
+    return;
+  }
+  uint8_t blk[256];
+  int cnt = 0, acc = 0, nb = 0;
+  bool bad = false;
+  for (unsigned i = 0; i < d.length(); i++) {
+    int v = b64v(d[i]);
+    if (v < 0) continue;
+    acc = ((acc << 6) | v) & 0xFFFF;
+    nb += 6;
+    if (nb >= 8) {
+      nb -= 8;
+      blk[cnt++] = (acc >> nb) & 255;
+      if (cnt == 256) {
+        if (fl.write(blk, cnt) != (size_t)cnt) bad = true;
+        upBytes += cnt;
+        cnt = 0;
+      }
+    }
+  }
+  if (cnt) {
+    if (fl.write(blk, cnt) != (size_t)cnt) bad = true;
+    upBytes += cnt;
+  }
+  fl.close();
+  if (bad || upBytes > total) {
+    upAbort();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  upGot++;
+  if (upGot < tc) {
+    server.send(200, "application/json", "{\"ok\":true}");
+    return;
+  }
+  if (upBytes != total) {  // ultimo pezzo: devono esserci tutti i byte
+    upAbort();
+    server.send(400, "text/plain", "s_badimg");
+    return;
+  }
+  uint32_t id = prefs.getUInt("iid", 0) + 1;
+  char fn[24];
+  imgFile(id, fn, sizeof(fn));
+  upW = upN = upGot = 0;
+  if (!LittleFS.rename("/up.bin", fn)) {
+    LittleFS.remove("/up.bin");
+    server.send(500, "text/plain", "s_badimg");
+    return;
+  }
+  prefs.putUInt("iid", id);
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  bool replace = rep >= 0 && rep < nMsg;
+  if (!replace && nMsg >= MAXM) {
+    xSemaphoreGive(mtx);
+    LittleFS.remove(fn);
+    server.send(400, "text/plain", "s_maxmsg");
+    return;
+  }
+  int k = replace ? rep : nMsg;
+  if (replace && msgs[k].iw) {
+    char ofn[24];
+    imgFile(msgs[k].id, ofn, sizeof(ofn));
+    LittleFS.remove(ofn);
+  }
+  String txt = server.arg("txt");
+  txt.trim();
+  String col = server.arg("col");
+  msgs[k].text = txt.length() ? txt : String("[img]");
+  msgs[k].disp = "[img]";
+  if (col.length() == 7 && col[0] == '#') msgs[k].rgb = (uint32_t)strtoul(col.c_str() + 1, nullptr, 16);
+  msgs[k].size = server.arg("sz").toInt() == 1 ? 1 : 2;
+  msgs[k].iw = w;
+  msgs[k].nf = n;
+  msgs[k].fd = constrain(server.arg("fd").toInt() ? server.arg("fd").toInt() : 100, 30, 5000);
+  msgs[k].fix = server.arg("fix").toInt() ? 1 : 0;
+  msgs[k].sec = constrain(server.arg("sec").toInt() ? server.arg("sec").toInt() : 6, 1, 120);
+  msgs[k].id = id;
+  if (!replace) nMsg++;
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// un fotogramma dell'immagine (RGB565, little endian) per l'anteprima e le miniature nella pagina
+void handleMsgRaw() {
+  int i = server.arg("i").toInt(), f = server.arg("f").toInt();
+  MsgCfg m;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  bool ok = i >= 0 && i < nMsg && msgs[i].iw && f >= 0 && f < msgs[i].nf;
+  if (ok) m = msgs[i];
+  xSemaphoreGive(mtx);
+  if (!ok) {
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  size_t fs = (size_t)m.iw * 64;
+  uint8_t *b = (uint8_t *)malloc(fs);
+  if (!b) {
+    server.send(503, "text/plain", "memoria");
+    return;
+  }
+  char fn[24];
+  imgFile(m.id, fn, sizeof(fn));
+  File fl = LittleFS.open(fn, "r");
+  bool rd = fl && fl.seek((size_t)f * fs) && fl.read(b, fs) == fs;
+  if (fl) fl.close();
+  if (rd) server.sendRaw(200, "application/octet-stream", (const char *)b, fs);
+  else server.send(404, "text/plain", "s_nomsg");
+  free(b);
+}
+
+// modifica dei tempi di un'immagine gia' caricata
+void handleMsgImgSet() {
+  int i = server.arg("i").toInt();
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg || !msgs[i].iw) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  msgs[i].fd = constrain(server.arg("fd").toInt(), 30, 5000);
+  msgs[i].fix = server.arg("fix").toInt() ? 1 : 0;
+  msgs[i].sec = constrain(server.arg("sec").toInt(), 1, 120);
+  saveMsgs();
+  xSemaphoreGive(mtx);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
+// modifica di un messaggio esistente (testo, colore, dimensione); un'immagine diventa testo
+void handleMsgEdit() {
+  int i = server.arg("i").toInt();
+  String text = server.arg("text");
+  text.trim();
+  if (text.length() == 0 || text.length() > 160) {
+    server.send(400, "text/plain", "s_msglen");
+    return;
+  }
+  String col = server.arg("color");
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (i < 0 || i >= nMsg) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_nomsg");
+    return;
+  }
+  MsgCfg n = msgs[i];
+  n.text = text;
+  if (col.length() == 7 && col[0] == '#') n.rgb = (uint32_t)strtoul(col.c_str() + 1, nullptr, 16);
+  n.size = server.arg("size").toInt() == 1 ? 1 : 2;
+  foldMsg(n);
+  if (n.disp.length() == 0) {
+    xSemaphoreGive(mtx);
+    server.send(400, "text/plain", "s_noprint");
+    return;
+  }
+  if (n.iw) {
+    char fn[24];
+    imgFile(n.id, fn, sizeof(fn));
+    LittleFS.remove(fn);
+    n.iw = 0;
+    n.id = 0;
+    n.nf = 1;
+  }
+  msgs[i] = n;
   saveMsgs();
   xSemaphoreGive(mtx);
   server.send(200, "application/json", "{\"ok\":true}");
@@ -1665,6 +2148,12 @@ void setupWeb() {
   });
   server.on("/api/msg/add", HTTP_POST, handleMsgAdd);
   server.on("/api/msg/del", HTTP_POST, handleMsgDel);
+  server.on("/api/msg/img", HTTP_POST, handleMsgImg);
+  server.on("/api/msg/edit", HTTP_POST, handleMsgEdit);
+  server.on("/api/msg/imgset", HTTP_POST, handleMsgImgSet);
+  server.on("/api/msg/raw", HTTP_GET, handleMsgRaw);
+  server.on("/api/frames", HTTP_GET, handleFrames);
+  server.on("/live", HTTP_GET, []() { server.sendGz(LIVE_GZ, LIVE_GZ_LEN); });
   server.on("/api/refresh", HTTP_POST, []() {
     wxRefresh = true;
     server.send(200, "application/json", "{\"ok\":true}");
@@ -1707,6 +2196,8 @@ void setup() {
   mtx = xSemaphoreCreateMutex();
   setenv("TZ", DEFAULT_TZ, 1);
   tzset();
+  if (!LittleFS.begin(true)) Serial.println("LittleFS: errore");
+  LittleFS.remove("/up.bin");
   loadSettings();
   initColors();
   setupDisplay();
@@ -1883,16 +2374,6 @@ void paintPage(const Page &p, uint32_t now, uint32_t el, const struct tm &tmv) {
 }
 
 // Il contenuto scorre verso sinistra: A esce a sinistra, B entra da destra
-void blitSlide(int off) {
-  const uint16_t *a = cvA.getBuffer(), *b = cvB.getBuffer();
-  for (int y = 0; y < PANEL_H; y++)
-    for (int x = 0; x < PANEL_W; x++) {
-      int sx = x + off;
-      uint16_t c = sx < PANEL_W ? a[y * PANEL_W + sx] : b[y * PANEL_W + sx - PANEL_W];
-      display->drawPixel(x, y, c);
-    }
-}
-
 void loop() {
   {
     static uint32_t lastLog = 0;
@@ -1911,7 +2392,13 @@ void loop() {
   maintainWifi(now);
   updateBrightness(now);
   advanceTicks(now);
-  g = display;
+  if ((icA.buf || icB.buf) && now - imgLast > 1500) imgFree();  // niente immagini sullo schermo: si libera la memoria
+  if (liveRing && (int32_t)(now - liveUntil) > 10000) {         // nessuno guarda /live da un po'
+    uint16_t *r = liveRing;
+    liveRing = nullptr;
+    free(r);
+  }
+  g = &cvA;
 
   struct tm tmv;
   if (!getLocal(tmv)) {
@@ -1974,9 +2461,8 @@ void loop() {
     paintPage(tr.from, now, now - pageSince, tmv);
     g = &cvB;
     paintPage(tr.to, now, 0, tmv);
-    g = display;
-    blitSlide((int)lroundf(e * PANEL_W));
-    flip();
+    g = &cvA;
+    presentFrame(cvA.getBuffer(), cvB.getBuffer(), (int)lroundf(e * PANEL_W));
     if (p >= 1.0f) {
       cur = tr.to;
       pageSince = now;
@@ -2010,7 +2496,7 @@ void loop() {
     lastSec = tmv.tm_sec;
     if (needDraw || secChanged || colon != lastColon || (cfg.clkStyle == 0 && (animating || wasAnim) && tickChanged)) {
       paintTime(colon, tmv.tm_hour >= 12);
-      flip();
+      presentFrame(cvA.getBuffer());
       lastDrawTick = tickNow;
       lastColon = colon;
       needDraw = false;
@@ -2021,7 +2507,7 @@ void loop() {
     if (now - lastDraw >= (cur.t == PG_MSG ? 16u : 33u)) {
       lastDraw = now;
       paintPage(cur, now, now - pageSince, tmv);
-      flip();
+      presentFrame(cvA.getBuffer());
     }
   }
   delay(1);
