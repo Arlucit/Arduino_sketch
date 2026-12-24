@@ -74,6 +74,8 @@ Così appare la sezione in Home Assistant (luce del pannello, LED della scheda, 
 
 ![Dashboard Home Assistant](docs/dashboard-home-assistant.png)
 
+Video di presentazione delle novità della 1.7 (36 secondi): [docs/bk-light-clock-1.7.mp4](docs/bk-light-clock-1.7.mp4). La pagina del pannello con i consumi è una ricostruzione grafica.
+
 ### LED della scheda
 
 Il LED RGB (GPIO48 sulle DevKitC-1 v1.0, GPIO38 sulla v1.1: il firmware pilota entrambi) indica lo stato: **rosso** senza Wi-Fi, **arancione** Wi-Fi collegato ma pannello non collegato, **verde** pannello collegato, **blu** traffico di rete. La luminosità (di serie 20%) si regola da `/ha`, dalla luce "LED scheda BK Clock" in Home Assistant o da Alexa; a 0% resta spento. Il valore resta salvato.
