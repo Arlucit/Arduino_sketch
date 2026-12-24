@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Installa B.K. Light Clock (pannello Action)</title>
+<title>Install B.K. Light Clock</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
   :root { color-scheme: dark; --bg:#0e1014; --card:#171a21; --line:#2a2f3a; --fg:#e9ebf1; --mut:#8f97ab; --acc:#4da3ff; }
@@ -28,68 +28,87 @@
   .mut { color:var(--mut); font-size:14px; }
   .alert { background:#2a1d10; border:1px solid #7a4a12; color:#ffd9a3; border-radius:14px; padding:16px 20px; margin-bottom:16px; display:none; }
   .alert h2 { color:#ffb454; }
+  .lang { display:flex; gap:6px; justify-content:flex-end; margin:0 0 6px; }
+  .lang button { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:5px 12px; cursor:pointer; font-size:14px; }
+  .lang button.on { background:var(--acc); color:#04121f; border-color:var(--acc); font-weight:700; }
   details { margin-top:10px; }
   summary { cursor:pointer; color:var(--acc); }
 </style>
 </head>
 <body>
 <main>
+  <div class="lang" id="lang"><button data-l="it">IT</button><button data-l="en">EN</button><button data-l="zh">中文</button></div>
   <div class="blocks"><i style="background:#ff5d5d"></i><i style="background:#ffb454"></i><i style="background:#ffe14d"></i><i style="background:#6fdc8c"></i><i style="background:#4da3ff"></i></div>
   <h1>B.K. Light Clock</h1>
-  <p class="sub">Orologio a blocchi Tetris con meteo animato per il pannello <b>LED pixel board B.K. Light (Action)</b> 32&times;32, via Bluetooth, con <b>ESP32-S3</b>.</p>
+  <p class="sub" data-i="sub">Orologio a blocchi Tetris con meteo animato per il pannello <b>LED pixel board B.K. Light (Action)</b> 32&times;32, via Bluetooth, con <b>ESP32-S3</b>.</p>
 
   <div class="alert" id="fileWarn">
-    <h2>Questa pagina non va aperta con doppio clic</h2>
-    <p>L'installazione da browser funziona solo se la pagina arriva da un indirizzo <code>https://</code> oppure <code>http://localhost</code>. Aperta come file (<code>file://</code>) il pulsante non parte.</p>
-    <p><b>Soluzione rapida:</b> avvia <code>avvia-installer.bat</code> (Windows) o <code>avvia-installer.command</code> (Mac) dalla cartella <code>web</code>: si apre questa pagina da <code>http://localhost:8000</code> e funziona.</p>
+    <h2 data-i="wt">Questa pagina non va aperta con doppio clic</h2>
+    <p data-i="wp1">L'installazione da browser funziona solo se la pagina arriva da un indirizzo <code>https://</code> oppure <code>http://localhost</code>. Aperta come file (<code>file://</code>) il pulsante non parte.</p>
+    <p data-i="wp2"><b>Soluzione rapida:</b> avvia <code>avvia-installer.bat</code> (Windows) o <code>avvia-installer.command</code> (Mac) dalla cartella <code>web</code>: si apre questa pagina da <code>http://localhost:8000</code> e funziona.</p>
   </div>
 
   <div class="card" id="installCard">
-    <h2>1. Installa il firmware</h2>
-    <p class="mut">Collega l'ESP32-S3 al computer con un cavo USB <b>dati</b>, poi premi il pulsante.</p>
+    <h2 data-i="h1">1. Installa il firmware</h2>
+    <p class="mut" data-i="i0">Collega l'ESP32-S3 al computer con un cavo USB <b>dati</b>, poi premi il pulsante.</p>
     <esp-web-install-button manifest="manifest.json">
-      <span slot="unsupported" class="warn">Questo browser non supporta l'installazione via USB. Usa Chrome o Edge da computer.</span>
-      <span slot="not-allowed" class="warn">Apri questa pagina tramite HTTPS per installare.</span>
+      <span slot="unsupported" class="warn" data-i="unsup">Questo browser non supporta l'installazione via USB. Usa Chrome o Edge da computer.</span>
+      <span slot="not-allowed" class="warn" data-i="noall">Apri questa pagina tramite HTTPS per installare.</span>
     </esp-web-install-button>
     <ul>
-      <li>Scegli la porta seriale dell'ESP32-S3 (sulle schede ESP32-S3 con USB nativa compare come &laquo;USB JTAG/serial&raquo; o &laquo;USB Serial&raquo;).</li>
-      <li>Se la connessione fallisce, tieni premuto <code>BOOT</code>, premi e rilascia <code>RESET</code>, poi rilascia <code>BOOT</code> (modalit&agrave; download) e riprova.</li>
-      <li>L'installazione cancella la memoria della scheda: le impostazioni precedenti andranno perse.</li>
+      <li data-i="l1">Scegli la porta seriale dell'ESP32-S3 (sulle schede ESP32-S3 con USB nativa compare come &laquo;USB JTAG/serial&raquo; o &laquo;USB Serial&raquo;).</li>
+      <li data-i="l2">Se la connessione fallisce, tieni premuto <code>BOOT</code>, premi e rilascia <code>RESET</code>, poi rilascia <code>BOOT</code> (modalit&agrave; download) e riprova.</li>
+      <li data-i="l3">L'installazione cancella la memoria della scheda: le impostazioni precedenti andranno perse.</li>
     </ul>
     <details>
-      <summary>Non funziona? Controlla questi punti</summary>
+      <summary data-i="sum">Non funziona? Controlla questi punti</summary>
       <ul>
-        <li>Usa <b>Chrome</b> o <b>Edge</b> da computer (Firefox e Safari non supportano la porta seriale del browser; il telefono non va bene).</li>
-        <li>La pagina deve essere aperta da <code>https://</code> o da <code>http://localhost</code>, non con doppio clic sul file.</li>
-        <li>Usa un cavo USB che trasferisce <b>dati</b> (alcuni cavi caricano soltanto). La porta deve comparire nell'elenco; se non c'&egrave;, installa il driver <b>CP210x</b> o <b>CH340</b> a seconda della scheda.</li>
-        <li>Chiudi Arduino IDE, il Monitor seriale e ogni altro programma che usa la porta.</li>
-        <li>Prima accendi il pannello B.K. Light (alimentazione USB) e chiudi l'app del telefono: il Bluetooth del pannello accetta un solo collegamento alla volta.</li>
-        <li>Se resta su &laquo;Connecting&raquo;, tieni premuto <code>BOOT</code> (a volte anche <code>EN</code> una volta) mentre parte il collegamento.</li>
-        <li>Serve internet: la pagina scarica la libreria di installazione da <code>unpkg.com</code>.</li>
+        <li data-i="d1">Usa <b>Chrome</b> o <b>Edge</b> da computer (Firefox e Safari non supportano la porta seriale del browser; il telefono non va bene).</li>
+        <li data-i="d2">La pagina deve essere aperta da <code>https://</code> o da <code>http://localhost</code>, non con doppio clic sul file.</li>
+        <li data-i="d3">Usa un cavo USB che trasferisce <b>dati</b> (alcuni cavi caricano soltanto). La porta deve comparire nell'elenco; se non c'&egrave;, installa il driver <b>CP210x</b> o <b>CH340</b> a seconda della scheda.</li>
+        <li data-i="d4">Chiudi Arduino IDE, il Monitor seriale e ogni altro programma che usa la porta.</li>
+        <li data-i="d5">Prima accendi il pannello B.K. Light (alimentazione USB) e chiudi l'app del telefono: il Bluetooth del pannello accetta un solo collegamento alla volta.</li>
+        <li data-i="d6">Se resta su &laquo;Connecting&raquo;, tieni premuto <code>BOOT</code> (a volte anche <code>EN</code> una volta) mentre parte il collegamento.</li>
+        <li data-i="d7">Serve internet: la pagina scarica la libreria di installazione da <code>unpkg.com</code>.</li>
       </ul>
     </details>
   </div>
 
-    <div class="card"><h2>Home Assistant e consumi</h2><p class="mut">Dopo l'installazione apri <code>http://bkclock.local/ha</code>: imposti i limiti del contatore e ottieni il file da copiare in Home Assistant (consumi sul pannello, luce, stile e messaggio) e scegli i nomi per <b>Alexa</b>, che trova la scheda come una lampada Philips Hue.</p></div>
-<div class="card">
-    <h2>2. Collega il WiFi</h2>
+  <div class="card"><h2 data-i="hah">Home Assistant e consumi</h2><p class="mut" data-i="hap">Dopo l'installazione apri <code>http://bkclock.local/ha</code>: imposti i limiti del contatore e ottieni il file da copiare in Home Assistant (consumi sul pannello, luce, stile e messaggio) e scegli i nomi per <b>Alexa</b>, che trova la scheda come una lampada Philips Hue.</p></div>
+
+  <div class="card">
+    <h2 data-i="h2">2. Collega il WiFi</h2>
     <ol>
-      <li>Dal telefono collegati alla rete <code>OrologioBK</code> (password <code>orologiobk</code>).</li>
-      <li>Si apre da sola la pagina di configurazione (altrimenti vai su <code>192.168.4.1</code>).</li>
-      <li>Scegli la tua rete WiFi e la <b>lingua</b> (italiano, English, espa&ntilde;ol, fran&ccedil;ais, Deutsch), inserisci la password e salva.</li>
+      <li data-i="w1">Dal telefono collegati alla rete <code>OrologioBK</code> (password <code>orologiobk</code>).</li>
+      <li data-i="w2">Si apre da sola la pagina di configurazione (altrimenti vai su <code>192.168.4.1</code>).</li>
+      <li data-i="w3">Scegli la tua rete WiFi e la <b>lingua</b> (italiano, English, espa&ntilde;ol, fran&ccedil;ais, Deutsch), inserisci la password e salva.</li>
     </ol>
   </div>
 
   <div class="card">
-    <h2>3. Aggiungi citt&agrave; e messaggi</h2>
-    <p>Quando il pannello ha scorso l'indirizzo IP, apri <code>http://bkclock.local</code> (o l'IP mostrato) dal telefono o dal PC sulla stessa rete.
-    Aggiungi una o pi&ugrave; citt&agrave; (la prima mostra ora grande e meteo, le altre meteo e ora locale insieme), crea messaggi scorrevoli, scegli &deg;C/&deg;F, formato 12/24 ore, luminosit&agrave; di giorno e di notte e le velocit&agrave;, poi premi <b>Salva</b>.</p>
-    <p class="mut">Il fuso orario e l'ora legale seguono la citt&agrave; scelta. L'ora si sincronizza da internet (NTP).</p>
+    <h2 data-i="h3">3. Aggiungi citt&agrave; e messaggi</h2>
+    <p data-i="c1">Quando il pannello ha scorso l'indirizzo IP, apri <code>http://bkclock.local</code> (o l'IP mostrato) dal telefono o dal PC sulla stessa rete. Aggiungi una o pi&ugrave; citt&agrave; (la prima mostra ora grande e meteo, le altre meteo e ora locale insieme), crea messaggi scorrevoli, scegli &deg;C/&deg;F, formato 12/24 ore, luminosit&agrave; di giorno e di notte e le velocit&agrave;, poi premi <b>Salva</b>.</p>
+    <p class="mut" data-i="c2">Il fuso orario e l'ora legale seguono la citt&agrave; scelta. L'ora si sincronizza da internet (NTP).</p>
   </div>
 
-  <p class="mut">Meteo: <a style="color:var(--acc)" href="https://open-meteo.com/">Open-Meteo.com</a> &middot; Ispirato al progetto WifiTetrisClock di Brian Lough.</p>
+  <p class="mut" data-i="cr">Meteo: <a style="color:var(--acc)" href="https://open-meteo.com/">Open-Meteo.com</a> &middot; Ispirato al progetto WifiTetrisClock di Brian Lough.</p>
 </main>
 <script>
+  var T = {"title": {"it": "Installa B.K. Light Clock (pannello Action)", "en": "Install B.K. Light Clock (Action panel)", "zh": "安装 B.K. Light Clock（Action 面板）"}, "sub": {"it": "Orologio a blocchi Tetris con meteo animato per il pannello <b>LED pixel board B.K. Light (Action)</b> 32&times;32, via Bluetooth, con <b>ESP32-S3</b>.", "en": "Tetris-block clock with animated weather for the <b>B.K. Light LED pixel board (Action)</b> 32&times;32 panel, over Bluetooth, with an <b>ESP32-S3</b>.", "zh": "适用于 <b>B.K. Light LED pixel board（Action）</b> 32&times;32 面板的俄罗斯方块时钟，带动态天气，通过蓝牙，使用 <b>ESP32-S3</b>。"}, "wt": {"it": "Questa pagina non va aperta con doppio clic", "en": "Do not open this page by double-clicking it", "zh": "请不要双击打开此页面"}, "wp1": {"it": "L'installazione da browser funziona solo se la pagina arriva da un indirizzo <code>https://</code> oppure <code>http://localhost</code>. Aperta come file (<code>file://</code>) il pulsante non parte.", "en": "Browser installation only works if the page comes from an <code>https://</code> or <code>http://localhost</code> address. Opened as a file (<code>file://</code>) the button does not work.", "zh": "只有当页面来自 <code>https://</code> 或 <code>http://localhost</code> 地址时，浏览器安装才能工作。作为文件（<code>file://</code>）打开时按钮无效。"}, "wp2": {"it": "<b>Soluzione rapida:</b> avvia <code>avvia-installer.bat</code> (Windows) o <code>avvia-installer.command</code> (Mac) dalla cartella <code>web</code>: si apre questa pagina da <code>http://localhost:8000</code> e funziona.", "en": "<b>Quick fix:</b> run <code>avvia-installer.bat</code> (Windows) or <code>avvia-installer.command</code> (Mac) from the <code>web</code> folder: this page opens from <code>http://localhost:8000</code> and works.", "zh": "<b>快速解决：</b>在 <code>web</code> 文件夹中运行 <code>avvia-installer.bat</code>（Windows）或 <code>avvia-installer.command</code>（Mac）：本页面会从 <code>http://localhost:8000</code> 打开并正常工作。"}, "h1": {"it": "1. Installa il firmware", "en": "1. Install the firmware", "zh": "1. 安装固件"}, "i0": {"it": "Collega l'ESP32-S3 al computer con un cavo USB <b>dati</b>, poi premi il pulsante.", "en": "Connect the ESP32-S3 to your computer with a USB <b>data</b> cable, then press the button.", "zh": "用 USB <b>数据线</b>把 ESP32-S3 连接到电脑，然后点击按钮。"}, "unsup": {"it": "Questo browser non supporta l'installazione via USB. Usa Chrome o Edge da computer.", "en": "This browser does not support USB installation. Use Chrome or Edge on a computer.", "zh": "此浏览器不支持 USB 安装。请在电脑上使用 Chrome 或 Edge。"}, "noall": {"it": "Apri questa pagina tramite HTTPS per installare.", "en": "Open this page over HTTPS to install.", "zh": "请通过 HTTPS 打开此页面进行安装。"}, "l1": {"it": "Scegli la porta seriale dell'ESP32-S3 (sulle schede ESP32-S3 con USB nativa compare come &laquo;USB JTAG/serial&raquo; o &laquo;USB Serial&raquo;).", "en": "Choose the ESP32-S3 serial port (on ESP32-S3 boards with native USB it shows up as &ldquo;USB JTAG/serial&rdquo; or &ldquo;USB Serial&rdquo;).", "zh": "选择 ESP32-S3 的串口（带原生 USB 的 ESP32-S3 开发板会显示为“USB JTAG/serial”或“USB Serial”）。"}, "l2": {"it": "Se la connessione fallisce, tieni premuto <code>BOOT</code>, premi e rilascia <code>RESET</code>, poi rilascia <code>BOOT</code> (modalit&agrave; download) e riprova.", "en": "If the connection fails, hold <code>BOOT</code>, press and release <code>RESET</code>, then release <code>BOOT</code> (download mode) and try again.", "zh": "如果连接失败，按住 <code>BOOT</code>，按一下并松开 <code>RESET</code>，再松开 <code>BOOT</code>（下载模式），然后重试。"}, "l3": {"it": "L'installazione cancella la memoria della scheda: le impostazioni precedenti andranno perse.", "en": "Installation erases the board memory: previous settings will be lost.", "zh": "安装会清除开发板的存储：之前的设置将丢失。"}, "sum": {"it": "Non funziona? Controlla questi punti", "en": "Not working? Check these points", "zh": "不能用？请检查这些要点"}, "d1": {"it": "Usa <b>Chrome</b> o <b>Edge</b> da computer (Firefox e Safari non supportano la porta seriale del browser; il telefono non va bene).", "en": "Use <b>Chrome</b> or <b>Edge</b> on a computer (Firefox and Safari do not support the browser serial port; a phone will not work).", "zh": "请在电脑上使用 <b>Chrome</b> 或 <b>Edge</b>（Firefox 和 Safari 不支持浏览器串口；手机不行）。"}, "d2": {"it": "La pagina deve essere aperta da <code>https://</code> o da <code>http://localhost</code>, non con doppio clic sul file.", "en": "The page must be opened from <code>https://</code> or <code>http://localhost</code>, not by double-clicking the file.", "zh": "页面必须从 <code>https://</code> 或 <code>http://localhost</code> 打开，不能双击文件。"}, "d3": {"it": "Usa un cavo USB che trasferisce <b>dati</b> (alcuni cavi caricano soltanto). La porta deve comparire nell'elenco; se non c'&egrave;, installa il driver <b>CP210x</b> o <b>CH340</b> a seconda della scheda.", "en": "Use a USB cable that carries <b>data</b> (some cables only charge). The port must appear in the list; if not, install the <b>CP210x</b> or <b>CH340</b> driver depending on your board.", "zh": "请使用支持<b>数据</b>传输的 USB 线（有些线只能充电）。端口必须出现在列表中；如果没有，请根据开发板安装 <b>CP210x</b> 或 <b>CH340</b> 驱动。"}, "d4": {"it": "Chiudi Arduino IDE, il Monitor seriale e ogni altro programma che usa la porta.", "en": "Close Arduino IDE, the Serial Monitor and any other program using the port.", "zh": "关闭 Arduino IDE、串口监视器以及其他占用该端口的程序。"}, "d5": {"it": "Prima accendi il pannello B.K. Light (alimentazione USB) e chiudi l'app del telefono: il Bluetooth del pannello accetta un solo collegamento alla volta.", "en": "First power on the B.K. Light panel (USB power) and close the phone app: the panel's Bluetooth accepts only one connection at a time.", "zh": "先给 B.K. Light 面板通电（USB 供电）并关闭手机 App：面板的蓝牙一次只接受一个连接。"}, "d6": {"it": "Se resta su &laquo;Connecting&raquo;, tieni premuto <code>BOOT</code> (a volte anche <code>EN</code> una volta) mentre parte il collegamento.", "en": "If it stays on &ldquo;Connecting&rdquo;, hold <code>BOOT</code> (sometimes also press <code>EN</code> once) while the connection starts.", "zh": "如果一直停在“Connecting”，在开始连接时按住 <code>BOOT</code>（有时还需按一次 <code>EN</code>）。"}, "d7": {"it": "Serve internet: la pagina scarica la libreria di installazione da <code>unpkg.com</code>.", "en": "Internet is required: the page downloads the install library from <code>unpkg.com</code>.", "zh": "需要联网：页面会从 <code>unpkg.com</code> 下载安装库。"}, "hah": {"it": "Home Assistant e consumi", "en": "Home Assistant and power use", "zh": "Home Assistant 和用电量"}, "hap": {"it": "Dopo l'installazione apri <code>http://bkclock.local/ha</code>: imposti i limiti del contatore e ottieni il file da copiare in Home Assistant (consumi sul pannello, luce, stile e messaggio) e scegli i nomi per <b>Alexa</b>, che trova la scheda come una lampada Philips Hue.", "en": "After installing, open <code>http://bkclock.local/ha</code>: set the meter limits, get the file to copy into Home Assistant (power use on the panel, light, style and message) and choose the names for <b>Alexa</b>, which sees the board as a Philips Hue lamp.", "zh": "安装后打开 <code>http://bkclock.local/ha</code>：设置电表限额，获取要复制到 Home Assistant 的文件（面板上的用电量、灯光、样式和消息），并为 <b>Alexa</b> 设置名称，Alexa 会把开发板识别为 Philips Hue 灯。"}, "h2": {"it": "2. Collega il WiFi", "en": "2. Connect to Wi-Fi", "zh": "2. 连接 Wi-Fi"}, "w1": {"it": "Dal telefono collegati alla rete <code>OrologioBK</code> (password <code>orologiobk</code>).", "en": "From your phone, join the <code>OrologioBK</code> network (password <code>orologiobk</code>).", "zh": "用手机连接 <code>OrologioBK</code> 网络（密码 <code>orologiobk</code>）。"}, "w2": {"it": "Si apre da sola la pagina di configurazione (altrimenti vai su <code>192.168.4.1</code>).", "en": "The setup page opens by itself (otherwise go to <code>192.168.4.1</code>).", "zh": "设置页面会自动打开（否则访问 <code>192.168.4.1</code>）。"}, "w3": {"it": "Scegli la tua rete WiFi e la <b>lingua</b> (italiano, English, espa&ntilde;ol, fran&ccedil;ais, Deutsch), inserisci la password e salva.", "en": "Choose your Wi-Fi network and the <b>language</b> (italiano, English, espa&ntilde;ol, fran&ccedil;ais, Deutsch), enter the password and save.", "zh": "选择你的 Wi-Fi 网络和<b>语言</b>（italiano、English、español、français、Deutsch），输入密码并保存。"}, "h3": {"it": "3. Aggiungi citt&agrave; e messaggi", "en": "3. Add cities and messages", "zh": "3. 添加城市和消息"}, "c1": {"it": "Quando il pannello ha scorso l'indirizzo IP, apri <code>http://bkclock.local</code> (o l'IP mostrato) dal telefono o dal PC sulla stessa rete. Aggiungi una o pi&ugrave; citt&agrave; (la prima mostra ora grande e meteo, le altre meteo e ora locale insieme), crea messaggi scorrevoli, scegli &deg;C/&deg;F, formato 12/24 ore, luminosit&agrave; di giorno e di notte e le velocit&agrave;, poi premi <b>Salva</b>.", "en": "When the panel has scrolled the IP address, open <code>http://bkclock.local</code> (or the IP shown) from your phone or PC on the same network. Add one or more cities (the first shows big time and weather, the others weather and local time together), create scrolling messages, choose &deg;C/&deg;F, 12/24 hour format, day and night brightness and speeds, then press <b>Save</b>.", "zh": "面板滚动显示 IP 地址后，在同一网络的手机或电脑上打开 <code>http://bkclock.local</code>（或显示的 IP）。添加一个或多个城市（第一个显示大号时间和天气，其他显示天气和当地时间），创建滚动消息，选择 &deg;C/&deg;F、12/24 小时制、日间和夜间亮度以及速度，然后点击<b>保存</b>。"}, "c2": {"it": "Il fuso orario e l'ora legale seguono la citt&agrave; scelta. L'ora si sincronizza da internet (NTP).", "en": "Time zone and daylight saving follow the chosen city. The time is synchronized from the internet (NTP).", "zh": "时区和夏令时跟随所选城市。时间通过互联网（NTP）同步。"}, "cr": {"it": "Meteo: <a style=\"color:var(--acc)\" href=\"https://open-meteo.com/\">Open-Meteo.com</a> &middot; Ispirato al progetto WifiTetrisClock di Brian Lough.", "en": "Weather: <a style=\"color:var(--acc)\" href=\"https://open-meteo.com/\">Open-Meteo.com</a> &middot; Inspired by Brian Lough's WifiTetrisClock project.", "zh": "天气数据：<a style=\"color:var(--acc)\" href=\"https://open-meteo.com/\">Open-Meteo.com</a> &middot; 灵感来自 Brian Lough 的 WifiTetrisClock 项目。"}};
+  var LANGS = {it:"it", en:"en", zh:"zh-CN"};
+  function setLang(l) {
+    if (!LANGS[l]) l = "en";
+    document.documentElement.lang = LANGS[l];
+    document.title = T.title[l];
+    document.querySelectorAll("[data-i]").forEach(function (e) { e.innerHTML = T[e.getAttribute("data-i")][l]; });
+    document.querySelectorAll("#lang button").forEach(function (b) { b.className = b.getAttribute("data-l") === l ? "on" : ""; });
+    try { localStorage.setItem("bklang", l); } catch (e) {}
+  }
+  document.querySelectorAll("#lang button").forEach(function (b) { b.onclick = function () { setLang(b.getAttribute("data-l")); }; });
+  var q = new URLSearchParams(location.search).get("lang"), saved = null;
+  try { saved = localStorage.getItem("bklang"); } catch (e) {}
+  var nav = (navigator.language || "en").toLowerCase();
+  setLang(q || saved || (nav.indexOf("it") === 0 ? "it" : nav.indexOf("zh") === 0 ? "zh" : "en"));
   // Aperta come file la pagina non puo' usare la porta seriale: avvisa invece di fallire in silenzio
   if (location.protocol === "file:") {
     document.getElementById("fileWarn").style.display = "block";

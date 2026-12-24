@@ -1,3 +1,5 @@
+**Italiano** · [English](README.en.md) · [简体中文](README.zh-CN.md)
+
 # B.K. Light Clock — per il pannello Action
 
 Orologio a blocchi Tetris con meteo animato per il pannello **B.K. Light "LED pixel board" 32×32** (quello venduto da Action, controllato di solito da app via Bluetooth), pilotato da un **ESP32-S3**. L'ESP32 si collega al pannello via **Bluetooth (BLE)**, si collega al tuo WiFi e disegna sul pannello ora, meteo e messaggi. È la versione per questo pannello del progetto [Tetris Weather Clock](../tetris-weather-clock/) (HUB75).
@@ -66,7 +68,7 @@ Apri `http://bkclock.local/ha` (o dalla pagina delle impostazioni): da lì fai t
 
 1. **Limiti del contatore**: limite di giorno (di serie 3,3 kW) e limite per le fasce 23:30-07:00, domenica e festivi italiani (di serie 6 kW). Quando i consumi superano l'85% del limite la pagina dei consumi passa davanti alle altre.
 2. **Home Assistant**: indica i tuoi sensori (potenza in W e kWh del giorno); la pagina genera il file YAML da copiare in `configuration.yaml` o in un package. Usa `bkclock.local`, quindi non serve un IP fisso. Il file crea la luce "Pannello BK Clock", la luce "LED scheda BK Clock", il selettore dello stile (0-7), il campo messaggio e il tasto di riavvio, più le automazioni che mandano al pannello i consumi ogni 10 secondi e i messaggi scorrevoli.
-3. **Consumi sul pannello**: una pagina dedicata mostra i watt in diretta con barra rispetto al limite; compare solo se i dati sono recenti (meno di 30 secondi).
+3. **Consumi sul pannello**: una pagina dedicata mostra i kW in diretta su un indicatore circolare rispetto al limite (verde, arancione, rosso); compare solo se i dati sono recenti (meno di 30 secondi).
 4. **Alexa**: la scheda si presenta come tre lampade Philips Hue ("Pannello orologio" per accendere/spegnere e regolare la luminosità del pannello, "Stile orologio" per scegliere lo stile con la luminosità, "LED scheda" per il LED). Scegli i nomi nella pagina, poi di' *"Alexa, cerca dispositivi"*. Funziona con gli Echo che hanno l'hub Hue integrato; con gli altri serve un ponte come Home Assistant Cloud.
 5. **API per chi vuole farsi da solo**: `POST /api/ha/power?w=&kwh=`, `POST /api/ha/cmd?on=0|1&br=&style=&msg=`, `POST /api/ha/led?br=0..100`, `GET /api/ha/state`, `GET|POST /api/ha/limits`, `GET|POST /api/ha/alexa`, `POST /api/reboot`.
 
