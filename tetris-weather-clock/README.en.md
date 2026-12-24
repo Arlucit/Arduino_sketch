@@ -74,6 +74,7 @@ From the page you manage: cities (add, remove, make main, 3-day forecast yes/no 
 
 | Signal | GPIO | Signal | GPIO |
 |---|---|---|---|
+| R1 | 25 | A | 23 |
 | G1 | 26 | B | 19 |
 | B1 | 27 | C | 5 |
 | R2 | 14 | D | 17 |
