@@ -70,6 +70,10 @@ Apri `http://bkclock.local/ha` (o dalla pagina delle impostazioni): da lì fai t
 4. **Alexa**: la scheda si presenta come tre lampade Philips Hue ("Pannello orologio" per accendere/spegnere e regolare la luminosità del pannello, "Stile orologio" per scegliere lo stile con la luminosità, "LED scheda" per il LED). Scegli i nomi nella pagina, poi di' *"Alexa, cerca dispositivi"*. Funziona con gli Echo che hanno l'hub Hue integrato; con gli altri serve un ponte come Home Assistant Cloud.
 5. **API per chi vuole farsi da solo**: `POST /api/ha/power?w=&kwh=`, `POST /api/ha/cmd?on=0|1&br=&style=&msg=`, `POST /api/ha/led?br=0..100`, `GET /api/ha/state`, `GET|POST /api/ha/limits`, `GET|POST /api/ha/alexa`, `POST /api/reboot`.
 
+Così appare la sezione in Home Assistant (luce del pannello, LED della scheda, consumi, stile e messaggio):
+
+![Dashboard Home Assistant](docs/dashboard-home-assistant.png)
+
 ### LED della scheda
 
 Il LED RGB (GPIO48 sulle DevKitC-1 v1.0, GPIO38 sulla v1.1: il firmware pilota entrambi) indica lo stato: **rosso** senza Wi-Fi, **arancione** Wi-Fi collegato ma pannello non collegato, **verde** pannello collegato, **blu** traffico di rete. La luminosità (di serie 20%) si regola da `/ha`, dalla luce "LED scheda BK Clock" in Home Assistant o da Alexa; a 0% resta spento. Il valore resta salvato.
