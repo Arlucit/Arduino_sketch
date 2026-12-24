@@ -28,7 +28,7 @@ Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegam
 - **Sfondo** a colore con **luminosità indipendente**, luminosità del pannello con fascia notturna a orari.
 - **Vista live** `http://bkclock.local/live`: il pannello animato per un monitor, Android o web (tocca per lo schermo intero).
 - **Più pannelli concatenati** (fino a 4: 1, 2, 3, 4 in fila oppure 2×2), scelti e assegnati dalla pagina web, con contenuto come un'unica immagine grande. *Funzione sperimentale: la parte di codice è completa, ma non è stata provata con più pannelli reali.*
-- **Home Assistant, consumi e Alexa** (novità 1.7.0): consumi in diretta sul pannello con limiti del contatore, luce e stile controllabili da Home Assistant, e **Alexa** che vede la scheda come lampada Philips Hue (vedi [Home Assistant, consumi e Alexa](#home-assistant-consumi-e-alexa)).
+- **Home Assistant, consumi e Alexa** (novità 1.7): consumi in diretta sul pannello con limiti del contatore, luce e stile controllabili da Home Assistant, e **Alexa** che vede la scheda come lampada Philips Hue (vedi [Home Assistant, consumi e Alexa](#home-assistant-consumi-e-alexa)).
 - **LED RGB della scheda** con colori di stato e luminosità regolabile da pagina web, Home Assistant e Alexa.
 - Cambio rete WiFi dalla pagina web, riavvio senza perdere il WiFi, hotspot di emergenza, 5 lingue (italiano, English, español, français, Deutsch), tasto BOOT per reimpostare il WiFi.
 
@@ -74,7 +74,7 @@ Così appare la sezione in Home Assistant (luce del pannello, LED della scheda, 
 
 ![Dashboard Home Assistant](docs/dashboard-home-assistant.png)
 
-Video di presentazione delle novità della 1.7 (36 secondi): [docs/bk-light-clock-1.7.mp4](docs/bk-light-clock-1.7.mp4). La pagina del pannello con i consumi è una ricostruzione grafica.
+Video di presentazione delle novità della 1.7 (36 secondi; la pagina dei consumi è disegnata come appare sul pannello, verificata con un fotogramma vero): [docs/bk-light-clock-1.7.mp4](docs/bk-light-clock-1.7.mp4). 
 
 ### LED della scheda
 
@@ -132,6 +132,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
+| 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant, consumi, Alexa, LED RGB (nell'indicatore dei consumi i colori del gradiente erano sbagliati: corretto in 1.7.1) |
 | 1.3.3 | [BKLightClock-1.3.3.bin](web/firmware/archivio/BKLightClock-1.3.3.bin) | Wi-Fi piu stabile: sceglie l'access point col segnale migliore e non si riavvia piu per un controllo del router |
 | 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Miniature e simulazione degli stili nella pagina web |
 | 1.3.0 | [BKLightClock-1.3.0.bin](web/firmware/archivio/BKLightClock-1.3.0.bin) | 7 stili di orologio, caratteri e colori personalizzabili |

@@ -29,7 +29,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.0"
+#define FW_VER "1.7.1"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -1195,9 +1195,11 @@ static uint32_t pwColor(float f) {  // livello rispetto al limite: verde, ambra,
   return f < 0.60f ? 0x3DDC84 : f < 0.85f ? 0xFFB020 : 0xFF463C;
 }
 static uint32_t lerpC(uint32_t a, uint32_t b, float t) {
-  int r = ((a >> 16) & 255) + (int)((((b >> 16) & 255) - ((a >> 16) & 255)) * t);
-  int g = ((a >> 8) & 255) + (int)((((b >> 8) & 255) - ((a >> 8) & 255)) * t);
-  int bl = (a & 255) + (int)(((b & 255) - (a & 255)) * t);
+  int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  int r = ar + (int)((br - ar) * t);
+  int g = ag + (int)((bg - ag) * t);
+  int bl = ab + (int)((bb - ab) * t);
   return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
 }
 static uint32_t dim16(uint32_t c) { return ((((c >> 16) & 255) * 16 / 100) << 16) | ((((c >> 8) & 255) * 16 / 100) << 8) | ((c & 255) * 16 / 100); }
