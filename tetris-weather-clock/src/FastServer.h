@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Server HTTP leggero basato su esp_http_server (ESP-IDF).
 // Stessa interfaccia minima di WebServer (on, arg, hasArg, send), ma gestisce piu' connessioni
 // insieme: una connessione inattiva del browser non blocca piu' le altre richieste.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Utilita' di testo senza dipendenze.
 // Il font del pannello e' solo ASCII: toglie gli accenti dai nomi di citta' (UTF-8 -> ASCII).
 #pragma once

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 /*******************************************************************
   Motore Tetris per l'orologio (senza dipendenze, C++11).
 

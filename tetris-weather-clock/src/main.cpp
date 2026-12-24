@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 /*******************************************************************
   Tetris Weather Clock
   ESP32 WROOM + pannello HUB75 64x32 (piedinatura ESP32-Trinity)

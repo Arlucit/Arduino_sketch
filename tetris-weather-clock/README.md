@@ -163,6 +163,18 @@ Dalla pagina `http://tetrisclock.local`, scheda «Rete WiFi». Se la nuova rete 
 - Il meteo arriva da [Open-Meteo](https://open-meteo.com/) (nessuna chiave API): sono i dati della città, non di un sensore locale.
 - Le richieste HTTPS non verificano il certificato (`setInsecure()`): vanno bene per dati meteo pubblici.
 
+## Licenza · License · 许可
+
+**IT:** gratis per uso non commerciale ([PolyForm Noncommercial 1.0.0](LICENSE)). Per inserirlo in un prodotto venduto serve una licenza commerciale: **1,00 USD per ogni prodotto venduto**, vedi [COMMERCIAL.md](COMMERCIAL.md) (contatto: bancolab70@gmail.com). Avvisi di terze parti: [NOTICE.md](NOTICE.md).
+
+**EN:** free for noncommercial use ([PolyForm Noncommercial 1.0.0](LICENSE)). To include it in a product you sell, a commercial license is required: **USD 1.00 per product sold**, see [COMMERCIAL.md](COMMERCIAL.md) (contact: bancolab70@gmail.com). Third-party notices: [NOTICE.md](NOTICE.md).
+
+**中文：** 非商业使用免费（[PolyForm Noncommercial 1.0.0](LICENSE)）。若要放入你销售的产品中，需要商业许可：**每售出一件产品 1.00 美元**，见 [COMMERCIAL.md](COMMERCIAL.md)（联系：bancolab70@gmail.com）。第三方声明见 [NOTICE.md](NOTICE.md)。（中文翻译仅供参考，以意大利语和英语版本为准。）
+
+## ☕ Offrimi un caffè · Buy me a coffee · 请我喝杯咖啡
+
+Donazione libera e volontaria con PayPal / Free, voluntary donation with PayPal / 通过 PayPal 自愿捐赠：[☕ PayPal](https://www.paypal.com/donate/?business=postamiaok%40gmail.com&no_recurring=0&item_name=Offrimi+un+caff%C3%A8+-+Tetris+Weather+Clock&currency_code=EUR) (postamiaok@gmail.com). Non cambia la licenza / It does not change the license / 不改变许可条款.
+
 ## Versioni
 
 Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).

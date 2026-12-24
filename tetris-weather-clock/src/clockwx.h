@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Stile 8 "Tetris meteo": ora a colori, meteo con previsioni e una pila di blocchi che cresce.
 // Ogni secondo cade un nuovo pezzo. Codice autonomo (usa solo clock64.h), si prova anche sul computer.
 #pragma once

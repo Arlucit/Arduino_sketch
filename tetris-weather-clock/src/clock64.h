@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Stili alternativi dell'orologio per il pannello HUB75 64x32 (stessa idea del B.K. Light, disposti su 64 punti).
 // Disegna in un buffer di colori 0xRRGGBB: la stessa funzione gira anche sul computer per le anteprime.
 #pragma once
