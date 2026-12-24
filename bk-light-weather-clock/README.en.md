@@ -157,6 +157,10 @@ Folder `BKLightClock/` (the code is in `app.cpp`, `pages.h` and `HaPage.h`, the 
 
 The panel exposes the service `0000fa02-…` (write) and the notification `0000fa03-…`. After the handshake `08 00 01 80 HH MM SS 00` (with the current time) / `04 00 05 80`, each frame is a 32×32 PNG (15-byte header with CRC) sent in blocks; the firmware resends it every 3 s, otherwise the panel goes back to its own animation. For the panel clock the command is `0B 00 06 01 <style> 01 01 <year> <month> <day> <weekday> 00`, given after the handshake time.
 
+## ☕ Buy me a coffee
+
+The project is free for noncommercial use. If you like it and want to support it, you can buy me a coffee with PayPal (postamiaok@gmail.com): [☕ Buy me a coffee](https://www.paypal.com/donate/?business=postamiaok%40gmail.com&no_recurring=0&item_name=Offrimi+un+caff%C3%A8+-+B.K.+Light+Clock&currency_code=EUR). It is a free, voluntary donation and does not change the license.
+
 ## License
 
 Free for personal, hobby, study and other noncommercial use ([PolyForm Noncommercial 1.0.0](LICENSE)). If you want to include it in a product you sell, a commercial license is required: **USD 1.00 for each product sold**, see [COMMERCIAL.md](COMMERCIAL.md). Contact: bancolab70@gmail.com. Third-party notices in [NOTICE.md](NOTICE.md).

@@ -159,6 +159,10 @@ RGB LED（DevKitC-1 v1.0 为 GPIO48，v1.1 为 GPIO38：固件同时驱动两者
 
 面板提供服务 `0000fa02-…`（写入）和通知 `0000fa03-…`。握手 `08 00 01 80 HH MM SS 00`（带当前时间）/ `04 00 05 80` 之后，每一帧是一张 32×32 的 PNG（15 字节带 CRC 的头），分块发送；固件每 3 秒重发一次，否则面板会回到自己的动画。面板时钟的命令是 `0B 00 06 01 <样式> 01 01 <年> <月> <日> <星期> 00`，在握手时间之后发送。
 
+## ☕ 请我喝杯咖啡
+
+非商业使用完全免费。如果你喜欢这个项目并想支持它，可以通过 PayPal（postamiaok@gmail.com）请我喝杯咖啡：[☕ 请我喝杯咖啡](https://www.paypal.com/donate/?business=postamiaok%40gmail.com&no_recurring=0&item_name=Offrimi+un+caff%C3%A8+-+B.K.+Light+Clock&currency_code=EUR)。这是自愿的捐赠，不会改变许可条款。
+
 ## 许可
 
 个人、业余、学习及其他非商业用途免费（[PolyForm Noncommercial 1.0.0](LICENSE)）。如果要把它放进你销售的产品中，需要商业许可：**每售出一件产品 1.00 美元**，见 [COMMERCIAL.md](COMMERCIAL.md)。联系方式：bancolab70@gmail.com。第三方声明见 [NOTICE.md](NOTICE.md)。

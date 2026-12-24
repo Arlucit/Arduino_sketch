@@ -157,6 +157,10 @@ Cartella `BKLightClock/` (il codice è in `app.cpp`, `pages.h` e `HaPage.h`, la 
 
 Il pannello espone il servizio `0000fa02-…` (scrittura) e la notifica `0000fa03-…`. Dopo il handshake `08 00 01 80 HH MM SS 00` (con l'ora attuale) / `04 00 05 80`, ogni fotogramma è un PNG 32×32 (header di 15 byte con CRC) inviato a blocchi; il firmware lo rimanda ogni 3 s perché altrimenti il pannello torna alla sua animazione. Per l'orologio del pannello il comando è `0B 00 06 01 <stile> 01 01 <anno> <mese> <giorno> <giorno della settimana> 00`, dato dopo l'ora del handshake.
 
+## ☕ Offrimi un caffè
+
+Per l'uso non commerciale il progetto è gratuito. Se ti piace e vuoi sostenerlo, puoi offrirmi un caffè con PayPal (postamiaok@gmail.com): [☕ Offrimi un caffè](https://www.paypal.com/donate/?business=postamiaok%40gmail.com&no_recurring=0&item_name=Offrimi+un+caff%C3%A8+-+B.K.+Light+Clock&currency_code=EUR). È una donazione libera e volontaria, non cambia la licenza.
+
 ## Licenza
 
 Gratis per uso personale, hobby, studio e altri usi non commerciali ([PolyForm Noncommercial 1.0.0](LICENSE)). Se vuoi inserirlo in un prodotto che vendi serve una licenza commerciale: **1,00 USD per ogni prodotto venduto**, vedi [COMMERCIAL.md](COMMERCIAL.md). Contatto: bancolab70@gmail.com. Avvisi di terze parti in [NOTICE.md](NOTICE.md).
