@@ -1,3 +1,5 @@
+**Italiano** · [English](README.en.md) · [简体中文](README.zh-CN.md)
+
 # Tetris Weather Clock
 
 Orologio a blocchi Tetris per **ESP32 WROOM** e pannello **HUB75 64×32**, con meteo animato.
