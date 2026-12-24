@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Orologio meteo Tetris per B.K. Light 32x32 (Action ACT1026) - ESP32 WROOM, Bluetooth.
 // Scheda "ESP32 Dev Module", Partition Scheme "Huge APP". Librerie: WiFiManager, ArduinoJson.
 // Protocollo BLE da github.com/Pupariaa/Bk-Light-AppBypass (licenza MIT, (c) 2025 Puparia).

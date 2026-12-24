@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Pagina /ha: limiti del contatore e configurazione guidata per Home Assistant (genera il file YAML da copiare)
 #pragma once
 static const char HA_PAGE[] PROGMEM = R"HAHTML(<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

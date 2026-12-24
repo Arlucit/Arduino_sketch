@@ -1,3 +1,4 @@
+// Copyright (c) 2026 BancoLab. Licenza PolyForm Noncommercial 1.0.0 (file LICENSE); uso commerciale: vedi COMMERCIAL.md
 // Disegno delle pagine 32x32. C++ puro: lo stesso codice genera l'anteprima sul computer.
 #pragma once
 #include <math.h>
