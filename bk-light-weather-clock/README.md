@@ -28,6 +28,8 @@ Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegam
 - **Sfondo** a colore con **luminosità indipendente**, luminosità del pannello con fascia notturna a orari.
 - **Vista live** `http://bkclock.local/live`: il pannello animato per un monitor, Android o web (tocca per lo schermo intero).
 - **Più pannelli concatenati** (fino a 4: 1, 2, 3, 4 in fila oppure 2×2), scelti e assegnati dalla pagina web, con contenuto come un'unica immagine grande. *Funzione sperimentale: la parte di codice è completa, ma non è stata provata con più pannelli reali.*
+- **Home Assistant, consumi e Alexa** (novità 1.7.0): consumi in diretta sul pannello con limiti del contatore, luce e stile controllabili da Home Assistant, e **Alexa** che vede la scheda come lampada Philips Hue (vedi [Home Assistant, consumi e Alexa](#home-assistant-consumi-e-alexa)).
+- **LED RGB della scheda** con colori di stato e luminosità regolabile da pagina web, Home Assistant e Alexa.
 - Cambio rete WiFi dalla pagina web, riavvio senza perdere il WiFi, hotspot di emergenza, 5 lingue (italiano, English, español, français, Deutsch), tasto BOOT per reimpostare il WiFi.
 
 ## Come appare
@@ -55,6 +57,22 @@ Icone animate (giorno sopra, notte sotto):
 Pagina web di configurazione:
 
 ![Interfaccia web](docs/interfaccia-web.png)
+
+## Home Assistant, consumi e Alexa
+
+Apri `http://bkclock.local/ha` (o dalla pagina delle impostazioni): da lì fai tutto, senza toccare il firmware.
+
+![Pagina Home Assistant](docs/pagina-home-assistant.png)
+
+1. **Limiti del contatore**: limite di giorno (di serie 3,3 kW) e limite per le fasce 23:30-07:00, domenica e festivi italiani (di serie 6 kW). Quando i consumi superano l'85% del limite la pagina dei consumi passa davanti alle altre.
+2. **Home Assistant**: indica i tuoi sensori (potenza in W e kWh del giorno); la pagina genera il file YAML da copiare in `configuration.yaml` o in un package. Usa `bkclock.local`, quindi non serve un IP fisso. Il file crea la luce "Pannello BK Clock", la luce "LED scheda BK Clock", il selettore dello stile (0-7), il campo messaggio e il tasto di riavvio, più le automazioni che mandano al pannello i consumi ogni 10 secondi e i messaggi scorrevoli.
+3. **Consumi sul pannello**: una pagina dedicata mostra i watt in diretta con barra rispetto al limite; compare solo se i dati sono recenti (meno di 30 secondi).
+4. **Alexa**: la scheda si presenta come tre lampade Philips Hue ("Pannello orologio" per accendere/spegnere e regolare la luminosità del pannello, "Stile orologio" per scegliere lo stile con la luminosità, "LED scheda" per il LED). Scegli i nomi nella pagina, poi di' *"Alexa, cerca dispositivi"*. Funziona con gli Echo che hanno l'hub Hue integrato; con gli altri serve un ponte come Home Assistant Cloud.
+5. **API per chi vuole farsi da solo**: `POST /api/ha/power?w=&kwh=`, `POST /api/ha/cmd?on=0|1&br=&style=&msg=`, `POST /api/ha/led?br=0..100`, `GET /api/ha/state`, `GET|POST /api/ha/limits`, `GET|POST /api/ha/alexa`, `POST /api/reboot`.
+
+### LED della scheda
+
+Il LED RGB (GPIO48 sulle DevKitC-1 v1.0, GPIO38 sulla v1.1: il firmware pilota entrambi) indica lo stato: **rosso** senza Wi-Fi, **arancione** Wi-Fi collegato ma pannello non collegato, **verde** pannello collegato, **blu** traffico di rete. La luminosità (di serie 20%) si regola da `/ha`, dalla luce "LED scheda BK Clock" in Home Assistant o da Alexa; a 0% resta spento. Il valore resta salvato.
 
 ## Come si usa
 
@@ -119,7 +137,7 @@ Attenzione: usa i file `BKLightClock-*.bin` (solo il programma), non `bk-light-c
 
 ## Compilare da sorgente (Arduino IDE)
 
-Cartella `BKLightClock/` (tutto il codice è in `app.cpp` e `pages.h`).
+Cartella `BKLightClock/` (il codice è in `app.cpp`, `pages.h` e `HaPage.h`, la pagina di Home Assistant).
 
 - Core **esp32 di Espressif 2.0.17**, scheda **ESP32S3 Dev Module**
 - USB CDC On Boot: *Enabled*; Flash 16 MB; partizioni *16M Flash (3MB APP/9.9MB FATFS)*; PSRAM *OPI PSRAM*; upload 921600

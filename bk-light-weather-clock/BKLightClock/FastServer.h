@@ -13,7 +13,10 @@ class FastServer {
  public:
   typedef std::function<void()> Handler;
 
-  void on(const char *uri, int m, Handler h) { routes.push_back({uri, m, h}); }
+  void on(const char *uri, int m, Handler h) { routes.push_back({uri, m, h, false}); }
+  void onPrefix(const char *uri, int m, Handler h) { routes.push_back({uri, m, h, true}); }  // vale per tutti i percorsi che iniziano cosi'
+  const String &path() const { return curPath; }   // percorso della richiesta in corso (senza query)
+  const String &rawBody() const { return body; }   // corpo grezzo di POST/PUT (es. JSON)
   void onNotFound(Handler h) { notFound = h; }
 
   bool running() const { return h != nullptr; }
@@ -33,12 +36,14 @@ class FastServer {
       setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
       return ESP_OK;
     };
-    cfg.max_uri_handlers = 4;
+    cfg.max_uri_handlers = 6;
     { esp_err_t e = httpd_start(&h, &cfg); Serial.printf("Server web: %s (%d) RAM %u\n", e == ESP_OK ? "avviato" : "ERRORE", (int)e, (unsigned)ESP.getFreeHeap()); if (e != ESP_OK) { h = nullptr; return; } }
     httpd_uri_t g = {"/*", HTTP_GET, dispatch, this, false, false, nullptr};
     httpd_uri_t p = {"/*", HTTP_POST, dispatch, this, false, false, nullptr};
+    httpd_uri_t u = {"/*", HTTP_PUT, dispatch, this, false, false, nullptr};
     httpd_register_uri_handler(h, &g);
     httpd_register_uri_handler(h, &p);
+    httpd_register_uri_handler(h, &u);
   }
 
   bool hasArg(const char *name) const { return find(name, nullptr); }
@@ -77,12 +82,15 @@ class FastServer {
     const char *uri;
     int method;
     Handler fn;
+    bool prefix;
   };
   std::vector<Route> routes;
   Handler notFound;
   httpd_handle_t h = nullptr;
   httpd_req_t *req = nullptr;
   String params;  // "a=1&b=2" (query + corpo)
+  String body;    // corpo grezzo
+  String curPath;
 
   static const char *statusText(int c) {
     switch (c) {
@@ -172,6 +180,7 @@ class FastServer {
     FastServer *s = (FastServer *)r->user_ctx;
     s->req = r;
     s->params = "";
+    s->body = "";
     // percorso senza query
     String path = r->uri;
     int q = path.indexOf('?');
@@ -179,6 +188,7 @@ class FastServer {
       s->params = path.substring(q + 1);
       path = path.substring(0, q);
     }
+    s->curPath = path;
     // aggiornamento del firmware via Wi-Fi: il file .bin arriva a pezzi direttamente in flash
     if (r->method == HTTP_POST && path == "/api/ota") {
       s->doOta();
@@ -186,7 +196,7 @@ class FastServer {
       return ESP_OK;
     }
     // corpo (POST, form urlencoded), massimo 24 KB
-    if (r->method == HTTP_POST && r->content_len > 0) {
+    if ((r->method == HTTP_POST || r->method == HTTP_PUT) && r->content_len > 0) {
       size_t n = r->content_len > 24576 ? 24576 : r->content_len;
       char *buf = (char *)malloc(n + 1);
       if (buf) {
@@ -200,13 +210,20 @@ class FastServer {
           got += k;
         }
         buf[got] = 0;
+        s->body = buf;
         if (s->params.length()) s->params += '&';
         s->params += buf;
         free(buf);
       }
     }
     for (auto &rt : s->routes)
-      if (path == rt.uri && rt.method == (int)r->method) {
+      if (!rt.prefix && path == rt.uri && rt.method == (int)r->method) {
+        rt.fn();
+        s->req = nullptr;
+        return ESP_OK;
+      }
+    for (auto &rt : s->routes)
+      if (rt.prefix && path.startsWith(rt.uri) && rt.method == (int)r->method) {
         rt.fn();
         s->req = nullptr;
         return ESP_OK;

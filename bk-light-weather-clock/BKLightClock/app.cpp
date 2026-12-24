@@ -3,6 +3,7 @@
 // Protocollo BLE da github.com/Pupariaa/Bk-Light-AppBypass (licenza MIT, (c) 2025 Puparia).
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_system.h>
 #include <WiFiUdp.h>
 #include <WiFiManager.h>
 #include <ESPmDNS.h>
@@ -19,6 +20,7 @@
 #include <vector>
 #include "TetrisEngine.h"
 #include "pages.h"
+#include "HaPage.h"
 #include "TextUtil.h"
 #include "FastServer.h"
 #include "WebUI.h"
@@ -27,7 +29,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.3.3"
+#define FW_VER "1.7.0"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -117,7 +119,7 @@ struct GeoEnt {
   bool bad = false;
 };
 
-enum PType { PG_TIME, PG_WX, PG_CITY, PG_MSG, PG_FC };
+enum PType { PG_TIME, PG_WX, PG_CITY, PG_MSG, PG_FC, PG_POWER };
 struct Page {
   PType t;
   int i;
@@ -968,6 +970,15 @@ bool sendFrame(Panel &p, const uint32_t *src, int stride, uint8_t br) {
   return true;
 }
 
+// Mette solo l'ora vera nell'orologio interno del pannello (senza cambiare cio' che mostra)
+void sendPanelTime(Panel &p, const struct tm &t) {
+  if (!p.wr || !p.client || !p.client->isConnected()) return;
+  uint8_t tm8[8] = {0x08, 0x00, 0x01, 0x80, (uint8_t)t.tm_hour, (uint8_t)t.tm_min, (uint8_t)t.tm_sec, 0x00};
+  p.ack = 0;
+  p.wr->writeValue(tm8, sizeof(tm8), false);
+  waitAck(p, 1, 1500);
+}
+
 // Mette il pannello in modalita' orologio: prima gli da' l'ora vera, poi sceglie lo stile
 // (comandi osservati sull'app originale: ora = 08 00 01 80 hh mm ss 00; orologio = 0B 00 06 01 stile 01 01 aa mm gg sett 00)
 void sendClockMode(Panel &p, int style, const struct tm &t) {
@@ -1146,10 +1157,90 @@ void paintTime(Canvas &g, bool colon, const struct tm &t) {
   clockExtras(g, colon, cfg.h12 && t.tm_hour >= 12, day, MONN[lg][t.tm_mon]);
 }
 
+
+// ===================== Consumi in diretta (dati da Home Assistant) =====================
+String haMsg;
+volatile bool haMsgNew = false;
+volatile float pwW = 0, pwKwh = 0;       // potenza istantanea (W) e energia di oggi (kWh)
+volatile uint32_t pwMs = 0;              // quando e' arrivato l'ultimo dato
+volatile bool panelOff = false;          // spento da Home Assistant
+#define PW_EURO_KWH 0.28f
+static bool pwFresh() { return pwMs != 0 && millis() - pwMs < 30000UL; }
+
+static bool easterMonday(int y, int m, int d) {  // lunedi' dell'Angelo (calcolo di Meeus)
+  int a = y % 19, b = y / 100, c = y % 100, dd = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3;
+  int h = (19 * a + b - dd - g + 15) % 30, i = c / 4, k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, mm = (a + 11 * h + 22 * l) / 451;
+  int em = (h + l - 7 * mm + 114) / 31, ed = (h + l - 7 * mm + 114) % 31 + 1;  // Pasqua
+  struct tm t = {};
+  t.tm_year = y - 1900; t.tm_mon = em - 1; t.tm_mday = ed + 1; t.tm_hour = 12;
+  mktime(&t);
+  return t.tm_mon + 1 == m && t.tm_mday == d;
+}
+float pwLimDay = 3.3f, pwLimNight = 6.0f;  // limiti in kW (impostabili dalla pagina /ha)
+// limite del contatore in kW: 3,3 di giorno; 6 dalle 23:30 alle 7:00, la domenica e i festivi
+static float powerLimitKw(const struct tm &t) {
+  int m = t.tm_mon + 1, d = t.tm_mday;
+  bool hol = t.tm_wday == 0 || (m == 1 && (d == 1 || d == 6)) || (m == 4 && d == 25) || (m == 5 && d == 1) || (m == 6 && d == 2) ||
+             (m == 8 && d == 15) || (m == 11 && d == 1) || (m == 12 && (d == 8 || d == 25 || d == 26)) || easterMonday(t.tm_year + 1900, m, d);
+  int mins = t.tm_hour * 60 + t.tm_min;
+  return (hol || mins >= 23 * 60 + 30 || mins < 7 * 60) ? pwLimNight : pwLimDay;
+}
+static float curLimitKw() {
+  struct tm t;
+  if (!getLocal(t)) { time_t n = time(nullptr); localtime_r(&n, &t); }
+  return powerLimitKw(t);
+}
+static bool powerAlert() { return pwFresh() && (pwW / 1000.0f) > 0.85f * curLimitKw(); }
+static uint32_t pwColor(float f) {  // livello rispetto al limite: verde, ambra, rosso
+  return f < 0.60f ? 0x3DDC84 : f < 0.85f ? 0xFFB020 : 0xFF463C;
+}
+static uint32_t lerpC(uint32_t a, uint32_t b, float t) {
+  int r = ((a >> 16) & 255) + (int)((((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+  int g = ((a >> 8) & 255) + (int)((((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+  int bl = (a & 255) + (int)(((b & 255) - (a & 255)) * t);
+  return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+}
+static uint32_t dim16(uint32_t c) { return ((((c >> 16) & 255) * 16 / 100) << 16) | ((((c >> 8) & 255) * 16 / 100) << 8) | ((c & 255) * 16 / 100); }
+static const uint8_t DIG57[10][7] = {  // cifre 5x7, un byte per riga (bit 4 = colonna sinistra)
+  {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},
+  {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}, {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
+  {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},
+  {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}};
+static void dig57(Canvas &g, int d, int x, int y, uint32_t c) {
+  for (int r = 0; r < 7; r++) for (int k = 0; k < 5; k++) if (DIG57[d][r] & (1 << (4 - k))) g.put(x + k, y + r, c);
+}
+static void pagePower(Canvas &g) {
+  g.clear();
+  float kw = pwW / 1000.0f, lim = curLimitKw();
+  float f = kw / lim; if (f < 0) f = 0; if (f > 1) f = 1;
+  float lf = kw / lim;
+  uint32_t lc = pwColor(lf);
+  const int N = 44, lit = (int)(f * N + 0.5f);
+  for (int i = 0; i < N; i++) {
+    float t = (float)i / (N - 1);
+    uint32_t c = t < 0.6f ? lerpC(0x3CDC78, 0xFFB020, t / 0.6f) : lerpC(0xFFB020, 0xFF463C, (t - 0.6f) / 0.4f);
+    if (i >= lit) c = dim16(c);
+    float a = (135.0f + 270.0f * t) * 0.0174533f;
+    for (int r = 13; r <= 14; r++) g.put(16 + (int)lroundf(cosf(a) * r), 16 + (int)lroundf(sinf(a) * r), c);
+  }
+  int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
+  dig57(g, v / 100, 7, 9, lc);
+  g.put(13, 15, lc);
+  dig57(g, (v / 10) % 10, 15, 9, lc);
+  dig57(g, v % 10, 21, 9, lc);
+  text(g, "kW", 10, 19, 0x8C8C8C);
+  static const uint8_t bolt[5] = {0x1, 0x2, 0x7, 0x2, 0x4};  // fulmine 3x5
+  for (int r = 0; r < 5; r++) for (int k = 0; k < 3; k++) if (bolt[r] & (1 << k)) g.put(15 + k, 27 + r, lc);
+}
+
 // el = ms dall'inizio della pagina
 void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct tm &tmv) {
   Weather w;
+  if (panelOff) { g.clear(); return; }
   switch (p.t) {
+    case PG_POWER:
+      pagePower(g);
+      break;
     case PG_TIME:
       paintTime(g, ((now / 500) & 1) == 0, tmv);
       break;
@@ -1972,6 +2063,171 @@ void applyLayout() {
   Serial.printf("Disposizione: %d x %d pannelli (%d x %d pixel)\n", layCols, layRows, vw, vh);
 }
 
+// ===================== LED RGB della scheda (come sulla chiavetta) =====================
+// Rosso = niente Wi-Fi, arancio = Wi-Fi ok ma pannello non collegato, verde = pannello collegato, blu = traffico di rete.
+// Sulle ESP32-S3-DevKitC-1 il LED WS2812 e' su GPIO48 (v1.0) o GPIO38 (v1.1): si pilotano entrambi, uno dei due non e' collegato a nulla.
+#include "esp32-hal-rmt.h"
+volatile uint8_t ledPct = 20;   // luminosita' del LED in % (0 = spento)
+uint8_t ledLast = 20;           // ultima luminosita' non nulla (per riaccendere)
+static rmt_obj_t *ledRmt[2] = {nullptr, nullptr};
+static const int LED_PINS[2] = {48, 38};
+static void ledWrite(uint8_t r, uint8_t g, uint8_t b) {
+  rmt_data_t d[24];
+  int color[] = {g, r, b};  // il WS2812 vuole l'ordine verde, rosso, blu
+  int i = 0;
+  for (int c = 0; c < 3; c++)
+    for (int bit = 0; bit < 8; bit++, i++) {
+      bool one = color[c] & (1 << (7 - bit));
+      d[i].level0 = 1; d[i].duration0 = one ? 8 : 4;
+      d[i].level1 = 0; d[i].duration1 = one ? 4 : 8;
+    }
+  for (int k = 0; k < 2; k++)
+    if (ledRmt[k]) rmtWriteBlocking(ledRmt[k], d, 24);
+}
+static void ledTask(void *) {
+  for (int k = 0; k < 2; k++) {
+    ledRmt[k] = rmtInit(LED_PINS[k], RMT_TX_MODE, RMT_MEM_64);
+    if (ledRmt[k]) rmtSetTick(ledRmt[k], 100);
+  }
+  uint32_t lastKey = 0xFFFFFFFF;
+  for (;;) {
+    bool online = WiFi.status() == WL_CONNECTED;
+    bool busy = millis() - netActivity < 400;
+    uint8_t r, g, b;
+    if (!online) { r = 255; g = 0; b = 0; }
+    else if (busy) { r = 0; g = 80; b = 255; }
+    else if (panelOk()) { r = 0; g = 255; b = 0; }
+    else { r = 255; g = 140; b = 0; }
+    uint8_t p = ledPct;
+    uint32_t key = ((uint32_t)r << 24) | ((uint32_t)g << 16) | ((uint32_t)b << 8) | p;
+    if (key != lastKey) {
+      lastKey = key;
+      ledWrite((uint16_t)r * p / 100, (uint16_t)g * p / 100, (uint16_t)b * p / 100);
+    }
+    vTaskDelay(40 / portTICK_PERIOD_MS);
+  }
+}
+static void ledSetPct(int v, bool save = true) {
+  v = constrain(v, 0, 100);
+  if (v > 0) ledLast = v;
+  ledPct = v;
+  if (save) { Preferences hp; hp.begin("bkha", false); hp.putUChar("lb", (uint8_t)v); hp.end(); }
+}
+
+// ===================== Alexa (emulazione lampade Philips Hue, come WLED) =====================
+// Alexa cerca "ponti Hue" con SSDP e poi usa la API Hue su HTTP. Qui si espongono due lampade dimmerabili:
+//  1) il pannello (acceso/spento + luminosita'), 2) lo stile dell'orologio (la luminosita' 0-100% sceglie lo stile 0-7).
+String alexaN1 = "Pannello orologio", alexaN2 = "Stile orologio", alexaN3 = "LED scheda";
+#define HUE_USER "bkclockhue"
+static String hueMac() { String m = WiFi.macAddress(); m.replace(":", ""); m.toLowerCase(); return m; }
+static String hueIp() { return WiFi.localIP().toString(); }
+static int hueBri1() { return constrain((int)cfg.brightness, 1, 254); }
+static int hueBri2() { return constrain((int)(cfg.clkStyle * 254 / (CLK_STYLES - 1)), 1, 254); }
+static int hueBri3() { return constrain((int)(ledPct * 254 / 100), 1, 254); }
+static String hueState(int n) {
+  bool on = n == 1 ? !panelOff : n == 3 ? ledPct > 0 : true;
+  int bri = n == 1 ? hueBri1() : n == 3 ? hueBri3() : hueBri2();
+  return String("{\"on\":") + (on ? "true" : "false") + ",\"bri\":" + bri + ",\"alert\":\"none\",\"mode\":\"homeautomation\",\"reachable\":true}";
+}
+static String hueLight(int n) {
+  return "{\"state\":" + hueState(n) + ",\"type\":\"Dimmable light\",\"name\":\"" + (n == 1 ? alexaN1 : n == 3 ? alexaN3 : alexaN2) +
+         "\",\"modelid\":\"LWB010\",\"manufacturername\":\"Philips\",\"productname\":\"Hue white lamp\",\"uniqueid\":\"00:17:88:01:00:" +
+         hueMac().substring(0, 2) + ":" + hueMac().substring(2, 4) + ":0" + n + "-0b\",\"swversion\":\"1.46.13_r26312\"}";
+}
+static String hueConfig() {
+  String m = hueMac();
+  return "{\"name\":\"Philips hue\",\"datastoreversion\":\"72\",\"swversion\":\"1962339040\",\"apiversion\":\"1.46.0\",\"mac\":\"" + WiFi.macAddress() +
+         "\",\"bridgeid\":\"" + m + "\",\"factorynew\":false,\"modelid\":\"BSB002\",\"ipaddress\":\"" + hueIp() + "\"}";
+}
+static void hueApply(int n, JsonDocument &d) {
+  if (n == 3) {
+    if (d["on"].is<bool>()) { if (d["on"].as<bool>()) { if (ledPct == 0) ledSetPct(ledLast ? ledLast : 20); } else { if (ledPct) ledLast = ledPct; ledSetPct(0); } }
+    if (d["bri"].is<int>()) ledSetPct(max(1, (d["bri"].as<int>() * 100 + 126) / 254));
+  } else if (n == 1) {
+    if (d["on"].is<bool>()) panelOff = !d["on"].as<bool>();
+    if (d["bri"].is<int>()) { cfg.brightness = constrain(d["bri"].as<int>(), 5, 255); cfg.autoBright = false; setDirty = true; }
+  } else if (d["bri"].is<int>()) {
+    cfg.clkStyle = constrain((d["bri"].as<int>() * (CLK_STYLES - 1) + 127) / 254, 0, CLK_STYLES - 1);
+    setDirty = true;
+  }
+}
+static void hueTask(void *) {  // risponde alle ricerche SSDP di Alexa (UDP multicast 239.255.255.250:1900)
+  WiFiUDP udp;
+  bool up = false;
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) { up = false; vTaskDelay(2000 / portTICK_PERIOD_MS); continue; }
+    if (!up) up = udp.beginMulticast(IPAddress(239, 255, 255, 250), 1900);
+    int n = up ? udp.parsePacket() : 0;
+    if (n > 0) {
+      char buf[400];
+      int k = udp.read(buf, sizeof(buf) - 1);
+      if (k < 0) k = 0;
+      buf[k] = 0;
+      if (strstr(buf, "M-SEARCH") && (strstr(buf, "ssdp:all") || strstr(buf, "upnp:rootdevice") || strstr(buf, "device:basic:1"))) {
+        String r = "HTTP/1.1 200 OK\r\nEXT:\r\nCACHE-CONTROL: max-age=100\r\nLOCATION: http://" + hueIp() +
+                   ":80/description.xml\r\nSERVER: FreeRTOS/7.4.2, UPnP/1.0, IpBridge/1.46.0\r\nhue-bridgeid: " + hueMac() +
+                   "\r\nST: urn:schemas-upnp-org:device:basic:1\r\nUSN: uuid:2f402f80-da50-11e1-9b23-" + hueMac() + "::upnp:rootdevice\r\n\r\n";
+        udp.beginPacket(udp.remoteIP(), udp.remotePort());
+        udp.write((const uint8_t *)r.c_str(), r.length());
+        udp.endPacket();
+      }
+    } else vTaskDelay(20 / portTICK_PERIOD_MS);
+  }
+}
+static void setupHue() {
+  server.on("/description.xml", HTTP_GET, []() {
+    String m = hueMac();
+    server.send(200, "text/xml", "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\"><specVersion><major>1</major><minor>0</minor></specVersion><URLBase>http://" +
+                                     hueIp() + ":80/</URLBase><device><deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType><friendlyName>Philips hue (" + hueIp() +
+                                     ")</friendlyName><manufacturer>Royal Philips Electronics</manufacturer><manufacturerURL>http://www.philips.com</manufacturerURL><modelDescription>Philips hue Personal Wireless Lighting</modelDescription><modelName>Philips hue bridge 2012</modelName><modelNumber>929000226503</modelNumber><modelURL>http://www.meethue.com</modelURL><serialNumber>" +
+                                     m + "</serialNumber><UDN>uuid:2f402f80-da50-11e1-9b23-" + m + "</UDN></device></root>");
+  });
+  server.on("/api", HTTP_POST, []() { server.send(200, "application/json", "[{\"success\":{\"username\":\"" HUE_USER "\"}}]"); });
+  server.on("/api/config", HTTP_GET, []() { server.send(200, "application/json", hueConfig()); });
+  server.onPrefix("/api/" HUE_USER, HTTP_GET, []() {
+    String p = server.path().substring(strlen("/api/" HUE_USER));  // "", "/lights", "/lights/1", "/config"...
+    if (p == "/lights") server.send(200, "application/json", "{\"1\":" + hueLight(1) + ",\"2\":" + hueLight(2) + ",\"3\":" + hueLight(3) + "}");
+    else if (p == "/lights/1" || p == "/lights/2" || p == "/lights/3") server.send(200, "application/json", hueLight(p.endsWith("1") ? 1 : p.endsWith("3") ? 3 : 2));
+    else if (p == "/config") server.send(200, "application/json", hueConfig());
+    else if (p == "" || p == "/") server.send(200, "application/json", "{\"lights\":{\"1\":" + hueLight(1) + ",\"2\":" + hueLight(2) + ",\"3\":" + hueLight(3) + "},\"groups\":{},\"config\":" + hueConfig() + ",\"schedules\":{},\"scenes\":{},\"rules\":{},\"sensors\":{},\"resourcelinks\":{}}");
+    else server.send(200, "application/json", "{}");
+  });
+  server.onPrefix("/api/" HUE_USER, HTTP_PUT, []() {
+    String p = server.path();  // /api/bkclockhue/lights/N/state
+    int i = p.indexOf("/lights/");
+    int n = i >= 0 ? p.substring(i + 8).toInt() : 0;
+    if (n < 1 || n > 3) { server.send(200, "application/json", "[]"); return; }
+    traffic();
+    JsonDocument d;
+    deserializeJson(d, server.rawBody());
+    hueApply(n, d);
+    String o = "[";
+    bool first = true;
+    for (JsonPair kv : d.as<JsonObject>()) {
+      if (!first) o += ",";
+      first = false;
+      String v; serializeJson(kv.value(), v);
+      o += String("{\"success\":{\"/lights/") + n + "/state/" + kv.key().c_str() + "\":" + v + "}}";
+    }
+    server.send(200, "application/json", o + "]");
+  });
+  server.on("/api/ha/led", HTTP_POST, []() {  // br=0..100 (%), 0 = LED spento
+    if (server.hasArg("br")) ledSetPct(server.arg("br").toInt());
+    server.send(200, "application/json", "{\"led\":" + String((int)ledPct) + "}");
+  });
+  server.on("/api/ha/alexa", HTTP_GET, []() { server.send(200, "application/json", "{\"n1\":\"" + alexaN1 + "\",\"n2\":\"" + alexaN2 + "\",\"n3\":\"" + alexaN3 + "\"}"); });
+  server.on("/api/ha/alexa", HTTP_POST, []() {  // n1, n2 = nomi dei dispositivi per Alexa
+    auto clean = [](String s) { s.trim(); s.replace("\"", ""); s.replace("\\", ""); return s.substring(0, 30); };
+    String a = clean(server.arg("n1")), b = clean(server.arg("n2")), c = clean(server.arg("n3"));
+    if (a.length()) alexaN1 = a;
+    if (b.length()) alexaN2 = b;
+    if (c.length()) alexaN3 = c;
+    Preferences hp; hp.begin("bkha", false); hp.putString("n1", alexaN1); hp.putString("n2", alexaN2); hp.putString("n3", alexaN3); hp.end();
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  xTaskCreate(hueTask, "hue", 4096, nullptr, 1, nullptr);
+}
+
 void setupWeb() {
   server.on("/api/ble/list", HTTP_GET, handleBleList);
   server.on("/api/ble/scan", HTTP_POST, []() {
@@ -2034,6 +2290,44 @@ void setupWeb() {
   server.on("/api/city/add", HTTP_POST, handleCityAdd);
   server.on("/api/city/del", HTTP_POST, handleCityDel);
   server.on("/api/city/main", HTTP_POST, handleCityMain);
+  setupHue();
+  xTaskCreate(ledTask, "led", 3072, nullptr, 1, nullptr);
+  // ----- Home Assistant -----
+  server.on("/ha", HTTP_GET, []() { traffic(); server.send(200, "text/html; charset=utf-8", HA_PAGE); });
+  server.on("/api/ha/limits", HTTP_GET, []() {
+    server.send(200, "application/json", "{\"day\":" + String(pwLimDay, 2) + ",\"night\":" + String(pwLimNight, 2) + "}");
+  });
+  server.on("/api/ha/limits", HTTP_POST, []() {  // day=kW di giorno, night=kW di notte/domenica/festivi
+    if (server.hasArg("day")) pwLimDay = constrain(server.arg("day").toFloat(), 0.5f, 30.0f);
+    if (server.hasArg("night")) pwLimNight = constrain(server.arg("night").toFloat(), 0.5f, 30.0f);
+    Preferences hp; hp.begin("bkha", false); hp.putFloat("ld", pwLimDay); hp.putFloat("ln", pwLimNight); hp.end();
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/ha/power", HTTP_POST, []() {  // w=watt, kwh=energia di oggi
+    if (server.hasArg("w")) pwW = server.arg("w").toFloat();
+    if (server.hasArg("kwh")) pwKwh = server.arg("kwh").toFloat();
+    pwMs = millis() ? millis() : 1;
+    server.send(200, "text/plain", "ok");
+  });
+  server.on("/api/ha/cmd", HTTP_POST, []() {  // on=0/1, br=5..255, style=n, msg=testo
+    traffic();
+    if (server.hasArg("on")) panelOff = server.arg("on") == "0";
+    if (server.hasArg("br")) { cfg.brightness = constrain(server.arg("br").toInt(), 5, 255); cfg.autoBright = false; setDirty = true; }
+    if (server.hasArg("style")) { cfg.clkStyle = constrain(server.arg("style").toInt(), 0, CLK_STYLES - 1); setDirty = true; }
+    if (server.hasArg("msg")) {
+      String m = server.arg("msg"); m.trim();
+      if (m.length() > 0 && m.length() < 160) { haMsg = m; haMsgNew = true; }
+    }
+    server.send(200, "text/plain", "ok");
+  });
+  server.on("/api/ha/state", HTTP_GET, []() {
+    JsonDocument d;
+    d["on"] = !panelOff; d["br"] = cfg.brightness; d["style"] = cfg.clkStyle; d["styles"] = CLK_STYLES;
+    d["w"] = (int)pwW; d["kwh"] = pwKwh; d["limit"] = curLimitKw(); d["fresh"] = pwFresh();
+    d["panel"] = panelOk(); d["ram"] = ESP.getFreeHeap(); d["led"] = (int)ledPct; d["fw"] = FW_VER; d["rst"] = (int)esp_reset_reason(); d["minheap"] = ESP.getMinFreeHeap(); d["up"] = millis() / 1000;
+    String o; serializeJson(d, o);
+    server.send(200, "application/json", o);
+  });
   server.on("/api/reboot", HTTP_POST, []() {
     server.send(200, "application/json", "{\"ok\":true}");
     delay(400);  // il tempo di far arrivare la risposta al browser
@@ -2105,8 +2399,8 @@ static void healthCheck() {
                   (unsigned)(ESP.getMinFreeHeap() / 1024));
   }
   if (badWeb >= 2) { Serial.println("Server web non risponde: riavvio"); delay(100); ESP.restart(); }
-  if (badPing == 3) { Serial.println("Router non risponde: riconnetto il Wi-Fi"); WiFi.disconnect(); delay(200); WiFi.reconnect(); }
-  if (badPing >= 6 && badPing % 6 == 0) { Serial.println("Router irraggiungibile: riconnetto il Wi-Fi"); WiFi.disconnect(); delay(200); WiFi.reconnect(); }
+  // Nessuna riconnessione se il router non risponde sulla porta 80: UniFi la scarta in silenzio e il Wi-Fi era buono (RSSI ok).
+  // Alla caduta vera del collegamento pensa maintainWifi().
 }
 
 static void healthTask(void *) {
@@ -2223,6 +2517,7 @@ void setup() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // sceglie l'access point col segnale migliore, non il primo trovato
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   migrateOld();
+  { Preferences hp; hp.begin("bkha", true); pwLimDay = hp.getFloat("ld", 3.3f); pwLimNight = hp.getFloat("ln", 6.0f); alexaN1 = hp.getString("n1", alexaN1); alexaN2 = hp.getString("n2", alexaN2); alexaN3 = hp.getString("n3", alexaN3); ledPct = hp.getUChar("lb", 20); if (ledPct) ledLast = ledPct; hp.end(); }
   xTaskCreate(resetTask, "reset", 2560, nullptr, 1, nullptr);
 
   WiFiManager wm;  // portale con ricerca delle reti e scelta della lingua
@@ -2255,6 +2550,8 @@ void setup() {
   if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
   setupWeb();
   configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  setenv("TZ", DEFAULT_TZ, 1);  // configTime azzera il fuso: lo reimposto (Europa/Roma)
+  tzset();
   applyAp();
 
   // Solo Bluetooth LE: la memoria del Bluetooth classico torna disponibile
@@ -2293,6 +2590,7 @@ int buildPages(Page *pg) {
   if (!strip && nc > 0 && ok[0] && fc) pg[n++] = Page{PG_FC, 0};
   for (int i = 1; i < nc && !strip; i++)
     if (ok[i]) pg[n++] = Page{PG_CITY, i};
+  if (pwFresh() && !strip) pg[n++] = Page{PG_POWER, 0};
   for (int i = 0; i < nm; i++) pg[n++] = Page{PG_MSG, i};
   return n;
 }
@@ -2310,6 +2608,7 @@ bool pageDone(const Page &p, uint32_t now) {
     case PG_WX: return el >= cfg.wxSecs * 1000UL;
     case PG_CITY: return el >= cfg.citySecs * 1000UL;
     case PG_FC: return el >= cfg.fcSecs * 1000UL;
+    case PG_POWER: return el >= (powerAlert() ? 20000UL : 8000UL);
     case PG_MSG: return el >= msgDurationMs(p.i);
   }
   return false;
@@ -2399,6 +2698,16 @@ void loop() {
   now = millis();
   updateBrightness();
   advanceTicks(now);
+  {  // se l'ora non arriva (rete appena configurata, DNS non pronto) richiede NTP ogni 20 s
+    static uint32_t ntpTry = 0;
+    if (time(nullptr) < 1700000000 && WiFi.status() == WL_CONNECTED && now - ntpTry > 20000UL) {
+      ntpTry = now;
+      configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+      setenv("TZ", DEFAULT_TZ, 1);
+      tzset();
+    }
+  }
+  if (haMsgNew) { haMsgNew = false; if (!panelOff) { showScroll(haMsg, 0xFFD23C); now = millis(); } }
 
   struct tm tmv;
   if (!getLocal(tmv)) {
@@ -2407,6 +2716,17 @@ void loop() {
     flip();
     delay(200);
     return;
+  }
+
+  {  // sincronizza l'ora interna del pannello: appena c'e' l'ora, a ogni nuova connessione e ogni 30 minuti
+    static uint32_t lastSync = 0;
+    static bool wasOk[MAXP] = {false};
+    bool need = lastSync == 0 || millis() - lastSync > 1800000UL;
+    for (int i = 0; i < nPan; i++) {
+      bool ok = panOk(i);
+      if (ok && (need || !wasOk[i])) { sendPanelTime(P[i], tmv); if (i == nPan - 1) lastSync = millis(); }
+      wasOk[i] = ok;
+    }
   }
 
   {  // orologio del pannello: il pannello fa da solo, l'ESP32 non manda immagini
@@ -2444,6 +2764,11 @@ void loop() {
     cur = Page{PG_TIME, 0};
     pageSince = now;
     snapDigits(tmv);
+  }
+  static uint32_t alertAt = 0;
+  if (!tr.on && cur.t != PG_POWER && powerAlert() && now - alertAt > 60000UL && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
+    alertAt = now;  // consumo oltre l'85% del limite: la pagina Consumi passa in primo piano
+    tr.on = true; tr.from = cur; tr.to = Page{PG_POWER, 0}; tr.start = now;
   }
   if (!tr.on && np > 1 && pageDone(cur, now)) {
     Page nx = pg[(findPage(pg, np, cur) + 1) % np];
