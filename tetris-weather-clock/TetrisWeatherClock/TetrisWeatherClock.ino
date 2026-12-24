@@ -2159,7 +2159,7 @@ void processWifiJob() {
 }
 
 // ===================== Consumi in diretta (dati da Home Assistant) =====================
-static bool pwFresh() { return pwMs != 0 && millis() - pwMs < 30000UL; }
+static bool pwFresh() { return pwMs != 0 && millis() - pwMs < 90000UL; }
 
 static bool easterMonday(int y, int m, int d) {  // lunedi' dell'Angelo (calcolo di Meeus)
   int a = y % 19, b = y / 100, c = y % 100, dd = b / 4, e = b % 4, f = (b + 8) / 25, gg = (b - f + 1) / 3;

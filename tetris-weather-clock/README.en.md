@@ -68,6 +68,14 @@ The images are faithful reconstructions of the firmware drawing (same font, posi
 
 From the page you manage: cities (add, remove, make main, 3-day forecast yes/no for each), messages (text, color, size), units and time format, day and night brightness with times, falling speed, scrolling speed between pages and messages, page durations, Wi-Fi network, emergency hotspot (on/off) and board restart.
 
+## Power use, Home Assistant and Alexa (since 1.5.0)
+
+- **Live power use**: a page in the rotation shows the kW in big digits, a segmented bar (green, amber, red) and today's kWh. It only appears while Home Assistant keeps sending data (valid for 90 seconds); if the power goes above 85% of the limit, the page jumps ahead of the others.
+- **Meter limits**: 3.3 kW by day, 6 kW from 23:30 to 07:00, on Sundays and on Italian public holidays (Easter Monday included). Change them from `http://tetrisclock.local/ha`.
+- **Home Assistant**: the `/ha` page generates the YAML package to copy into `/config/packages/tetrisclock.yaml` (light with brightness, clock style, scrolling yellow message, reboot, power feed). API: `/api/ha/power` (POST `w`, `kwh`), `/api/ha/cmd` (POST `on`, `br`, `style`, `msg`), `/api/ha/state`, `/api/ha/limits`.
+- **Alexa**: the board shows up as two Philips Hue lamps ("Orologio Tetris" for on/off and brightness, "Stile Tetris" where the brightness picks the style). No subscription needed: "Alexa, discover devices". The names can be changed from `/ha`.
+- OTA updates keep working (the version check was verified with Alexa enabled).
+
 ## Pinout (ESP32-Trinity)
 
 ![ESP32 WROOM → HUB75 wiring diagram](docs/schema-collegamento.png)
@@ -154,6 +162,7 @@ Old versions are in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Version | What's new |
 |---|---|
+| 1.5.0 | Live power use on the panel (kW, segmented bar, kWh), 3.3/6 kW meter limits, `/ha` page with a Home Assistant package (light, style, messages, reboot) and Alexa (two Hue lamps). Updatable over OTA from 1.4.0 |
 | 1.4.0 | New clock style 8 "Tetris weather": blocks falling every second, city name, weather and 3-day forecast on the display, with an animated preview in the web page. Updatable over OTA from 1.3.0 |
 | 1.3.0 | Emoji, images and animated GIFs in messages, message editing and preview, background color, `/live` view. New partition scheme (1.5 MB app, 896 KB for images) |
 | 1.2.0 | 7 clock styles, browser OTA update, Wi-Fi on the best signal. "Minimal SPIFFS" partition scheme (with OTA) |

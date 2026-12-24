@@ -68,6 +68,14 @@ Le immagini sono ricostruzioni fedeli del disegno del firmware (stesso font, ste
 
 Dalla pagina si gestiscono: città (aggiungi, rimuovi, rendi principale, previsioni a 3 giorni sì/no per ciascuna), messaggi (testo, colore, dimensione), unità e formato ora, luminosità di giorno e di notte a orari, velocità di caduta, di scorrimento tra le pagine e dei messaggi, durata delle pagine, rete WiFi, hotspot di emergenza (acceso/spento) e riavvio della scheda.
 
+## Consumi, Home Assistant e Alexa (dalla 1.5.0)
+
+- **Consumi in diretta**: una pagina nella rotazione mostra i kW in cifre grandi, una barra a segmenti (verde, ambra, rossa) e i kWh di oggi. Compare solo se Home Assistant manda il dato (valido 90 secondi); se la potenza supera l'85% del limite, la pagina passa subito davanti alle altre.
+- **Limiti del contatore**: 3,3 kW di giorno, 6 kW dalle 23:30 alle 7:00, la domenica e nei festivi italiani (compreso il Lunedì dell'Angelo). Si cambiano dalla pagina `http://tetrisclock.local/ha`.
+- **Home Assistant**: la pagina `/ha` genera il pacchetto YAML da copiare in `/config/packages/tetrisclock.yaml` (luce con luminosità, stile dell'orologio, messaggio giallo scorrevole, riavvio, invio dei consumi). API: `/api/ha/power` (POST `w`, `kwh`), `/api/ha/cmd` (POST `on`, `br`, `style`, `msg`), `/api/ha/state`, `/api/ha/limits`.
+- **Alexa**: la scheda si presenta come due lampade Philips Hue («Orologio Tetris» per acceso/spento e luminosità, «Stile Tetris» dove la luminosità sceglie lo stile). Non servono abbonamenti: «Alexa, cerca dispositivi». I nomi si cambiano da `/ha`.
+- L'aggiornamento OTA resta disponibile (verificato il controllo versione con Alexa attiva).
+
 ## Piedinatura (ESP32-Trinity)
 
 ![Schema di collegamento ESP32 WROOM → HUB75](docs/schema-collegamento.png)
@@ -183,6 +191,7 @@ Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Versione | Novita |
 |---|---|
+| 1.5.0 | Consumi in diretta sul pannello (kW, barra a segmenti, kWh), limiti del contatore 3,3/6 kW, pagina `/ha` con pacchetto Home Assistant (luce, stile, messaggi, riavvio) e Alexa (due lampade Hue). Aggiornabile via OTA dalla 1.4.0 |
 | 1.4.0 | Nuovo stile di orologio 8 «Tetris meteo»: blocchi che scendono ogni secondo, nome della città, meteo e previsioni di 3 giorni sul display, con anteprima animata nella pagina web. Aggiornabile via OTA dalla 1.3.0 |
 | 1.3.0 | Emoji, immagini e GIF animate nei messaggi, modifica e anteprima dei messaggi, colore di sfondo, vista live `/live`. Nuovo schema partizioni (app 1,5 MB, 896 KB per le immagini) |
 | 1.2.0 | 7 stili di orologio, aggiornamento OTA dal browser, Wi-Fi sul segnale migliore. Schema partizioni "Minimal SPIFFS" (con OTA) |

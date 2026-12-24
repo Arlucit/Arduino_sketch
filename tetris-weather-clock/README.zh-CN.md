@@ -70,6 +70,14 @@
 
 在该页面可管理：城市（添加、删除、设为主城市、每个城市的 3 天预报是/否）、消息（文字、颜色、大小）、单位和时间格式、按时段的日间和夜间亮度、下落速度、页面之间和消息的滚动速度、页面停留时间、Wi-Fi 网络、应急热点（开/关）以及开发板重启。
 
+## 用电、Home Assistant 和 Alexa（1.5.0 起）
+
+- **实时用电**：轮播中的一个页面用大号数字显示千瓦数，下方是分段条（绿、琥珀、红）和今日千瓦时。只有 Home Assistant 持续发送数据时才显示（数据有效期 90 秒）；功率超过限值的 85% 时，该页面会插到最前面。
+- **电表限值**：白天 3.3 kW，23:30 至 07:00、周日和意大利公共假日（含复活节星期一）为 6 kW。可在 `http://tetrisclock.local/ha` 修改。
+- **Home Assistant**：`/ha` 页面会生成 YAML 配置包，复制到 `/config/packages/tetrisclock.yaml` 即可（带亮度的灯、时钟样式、黄色滚动消息、重启、用电数据推送）。接口：`/api/ha/power`（POST `w`、`kwh`）、`/api/ha/cmd`（POST `on`、`br`、`style`、`msg`）、`/api/ha/state`、`/api/ha/limits`。
+- **Alexa**：开发板显示为两盏 Philips Hue 灯（“Orologio Tetris”控制开关和亮度，“Stile Tetris”的亮度用于选择样式）。无需订阅：“Alexa，发现设备”。名称可在 `/ha` 修改。
+- OTA 更新仍然可用（已在开启 Alexa 的情况下验证版本检查）。
+
 ## 引脚（ESP32-Trinity）
 
 ![ESP32 WROOM → HUB75 接线图](docs/schema-collegamento.png)
@@ -156,6 +164,7 @@ pio run -t upload
 
 | 版本 | 更新内容 |
 |---|---|
+| 1.5.0 | 面板实时显示用电（千瓦、分段条、千瓦时）、3.3/6 kW 电表限值、`/ha` 页面提供 Home Assistant 配置包（灯、样式、消息、重启）以及 Alexa（两盏 Hue 灯）。可从 1.4.0 通过 OTA 更新 |
 | 1.4.0 | 新时钟样式 8“Tetris 天气”：每秒落下方块，显示城市名称、天气和 3 天预报，网页中有动态预览。可从 1.3.0 通过 OTA 更新 |
 | 1.3.0 | 消息中的表情、图片和 GIF 动图，消息编辑和预览，背景颜色，`/live` 实时画面。新分区方案（应用 1.5 MB，图片 896 KB） |
 | 1.2.0 | 7 种时钟样式，浏览器 OTA 更新，连接信号最好的 Wi-Fi。“Minimal SPIFFS”分区方案（支持 OTA） |
