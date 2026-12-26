@@ -18,7 +18,9 @@ pre{background:#0b0e14;border:1px solid #2b3345;border-radius:8px;padding:12px;o
 <h2>1. Limiti del contatore</h2>
 <label>Limite di giorno (kW)</label><input id="ld" type="number" step="0.1" value="3.3">
 <label>Limite 23:30-07:00, domenica e festivi (kW)</label><input id="ln" type="number" step="0.1" value="6">
-<button onclick="saveLim()">Salva limiti</button> <span id="ok" class="ok"></span>
+<label>Secondi della pagina consumi (3-120)</label><input id="sn" type="number" step="1" min="3" max="120" value="8">
+<label>Secondi con consumi oltre l'85% del limite (3-120)</label><input id="sa" type="number" step="1" min="3" max="120" value="20">
+<button onclick="saveLim()">Salva limiti e tempi</button> <span id="ok" class="ok"></span>
 <h2>2. Alexa</h2>
 <p class="s">La scheda si presenta ad Alexa come tre lampade (non servono abbonamenti). Dopo aver scelto i nomi, di' <b>"Alexa, cerca dispositivi"</b> (o dall'app Alexa: Dispositivi, Aggiungi, Luce, Philips Hue). Poi: "Alexa, accendi <i>nome</i>", "imposta <i>nome</i> al 50%". La luminosit&agrave; dello <b>stile</b> sceglie lo stile dell'orologio (0% = primo, 100% = ultimo). Se cambi i nomi, cerca di nuovo i dispositivi.</p>
 <label>Nome del pannello</label><input id="n1" value="Pannello orologio">
@@ -36,14 +38,14 @@ pre{background:#0b0e14;border:1px solid #2b3345;border-radius:8px;padding:12px;o
 <script>
 var H=location.host;
 function $(i){return document.getElementById(i)}
-fetch('/api/ha/limits').then(function(r){return r.json()}).then(function(d){$('ld').value=d.day;$('ln').value=d.night});
+fetch('/api/ha/limits').then(function(r){return r.json()}).then(function(d){$('ld').value=d.day;$('sn').value=d.sec;$('sa').value=d.seca;$('ln').value=d.night});
 function stato(){fetch('/api/ha/state').then(function(r){return r.json()}).then(function(d){
 $('st').innerHTML='Stato: pannello '+(d.panel?'collegato':'non collegato')+' - luce '+(d.on?'accesa':'spenta')+' - consumi da Home Assistant: '+(d.fresh?'<span class="ok">arrivano</span> ('+d.w+' W, limite '+d.limit+' kW)':'non ancora ricevuti')+' - versione '+d.fw;if(d.led!==undefined&&Date.now()-ledSet>4000&&document.activeElement!==$('lb')){$('lb').value=d.led;$('lv').textContent=d.led}}).catch(function(){})}
 stato();setInterval(stato,5000);
 fetch('/api/ha/alexa').then(function(r){return r.json()}).then(function(d){$('n1').value=d.n1;$('n2').value=d.n2;$('n3').value=d.n3||'LED scheda'});
 function saveAx(){fetch('/api/ha/alexa?n1='+encodeURIComponent($('n1').value)+'&n2='+encodeURIComponent($('n2').value)+'&n3='+encodeURIComponent($('n3').value),{method:'POST'}).then(function(){$('axok').textContent='Salvato: ora cerca di nuovo i dispositivi con Alexa';setTimeout(function(){$('axok').textContent=''},5000)})}
 var ledSet=0;function setLed(v){ledSet=Date.now();fetch('/api/ha/led?br='+v,{method:'POST'})}
-function saveLim(){fetch('/api/ha/limits?day='+$('ld').value+'&night='+$('ln').value,{method:'POST'}).then(function(){$('ok').textContent='Salvato';setTimeout(function(){$('ok').textContent=''},2500)})}
+function saveLim(){fetch('/api/ha/limits?day='+$('ld').value+'&night='+$('ln').value+'&sec='+$('sn').value+'&seca='+$('sa').value,{method:'POST'}).then(function(){$('ok').textContent='Salvato';setTimeout(function(){$('ok').textContent=''},2500)})}
 function gen(){
 var u='http://'+H+'/api/';
 var a=[

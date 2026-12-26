@@ -30,7 +30,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.2"
+#define FW_VER "1.7.17"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -164,6 +164,7 @@ bool needDraw = true;
 
 Page cur = {PG_TIME, 0};
 uint32_t pageSince = 0;
+volatile uint32_t sentFrames = 0;  // fotogrammi confermati dal pannello: le onde avanzano di un passo fisso per ognuno, cosi' lo scorrimento e' regolare
 Trans tr = {false, {PG_TIME, 0}, {PG_TIME, 0}, 0};
 
 WifiJob wifiJob;
@@ -1071,7 +1072,7 @@ void flip() {
     uint32_t sum = crc32b((const uint8_t *)screen.px, sizeof(screen.px));
     // anche se lo schermo non cambia, rispedisce ogni 3 s: cosi' si accorge subito se il pannello e' stato spento/riacceso
     if (p.wr == p.lastWr && curBright == p.lastB && sum == p.last && millis() - p.lastSend < 3000) return;
-    if (sendFrame(p, &screen.px[0][0], PW, curBright)) { p.last = sum; p.lastB = curBright; p.lastWr = p.wr; p.lastSend = millis(); }
+    if (sendFrame(p, &screen.px[0][0], PW, curBright)) { p.last = sum; p.lastB = curBright; p.lastWr = p.wr; p.lastSend = millis(); sentFrames++; }
     return;
   }
   static uint32_t lastRun = 0;
@@ -1177,6 +1178,7 @@ static bool easterMonday(int y, int m, int d) {  // lunedi' dell'Angelo (calcolo
   mktime(&t);
   return t.tm_mon + 1 == m && t.tm_mday == d;
 }
+uint16_t pwSecNorm = 8, pwSecAlert = 20;  // secondi di permanenza della pagina consumi (normale / sopra l'85% del limite), impostabili dalla pagina /ha
 float pwLimDay = 3.3f, pwLimNight = 6.0f;  // limiti in kW (impostabili dalla pagina /ha)
 // limite del contatore in kW: 3,3 di giorno; 6 dalle 23:30 alle 7:00, la domenica e i festivi
 static float powerLimitKw(const struct tm &t) {
@@ -1192,6 +1194,9 @@ static float curLimitKw() {
   return powerLimitKw(t);
 }
 static bool powerAlert() { return pwFresh() && (pwW / 1000.0f) > 0.85f * curLimitKw(); }
+static bool pwOver() { return pwFresh() && (pwW / 1000.0f) > curLimitKw(); }  // oltre il limite del contatore
+static bool pwPin = false;     // pagina consumi ferma per 1 minuto dopo il superamento del limite
+static uint32_t pwPinEnd = 0;  // quando si e' sbloccata l'ultima volta
 static uint32_t pwColor(float f) {  // livello rispetto al limite: verde, ambra, rosso
   return f < 0.60f ? 0x3DDC84 : f < 0.85f ? 0xFFB020 : 0xFF463C;
 }
@@ -1219,6 +1224,8 @@ static void pagePower(Canvas &g) {
   float lf = kw / lim;
   float f = lf < 0 ? 0 : (lf > 1 ? 1 : lf);
   uint32_t lc = pwColor(lf);
+  bool inv = pwOver() && ((ms / 100) & 1);  // oltre il limite: cornice rossa e cifre bianche, sfondo sempre nero
+  uint32_t dc = inv ? 0xFFFFFF : lc;
   // semicerchio in alto: fascia di 2 pixel con gradiente verde-ambra-rosso, la parte oltre il consumo e' spenta
   for (int y = 0; y < 16; y++) for (int x = 0; x < PW; x++) {
     float dx = x - 15.5f, dy = y - 15.5f;
@@ -1230,32 +1237,43 @@ static void pagePower(Canvas &g) {
     g.put(x, y, c);
   }
   int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
-  dig57(g, v / 100, 7, 7, lc);
-  g.put(13, 13, lc);
-  dig57(g, (v / 10) % 10, 15, 7, lc);
-  dig57(g, v % 10, 21, 7, lc);
+  dig57(g, v / 100, 7, 7, dc);
+  g.put(13, 13, dc);
+  dig57(g, (v / 10) % 10, 15, 7, dc);
+  dig57(g, v % 10, 21, 7, dc);
   // sotto le cifre: "kW" e, ogni 4 secondi, i kWh di oggi
   if (((ms / 4000) & 1) && pwKwh > 0.0f) {
-    char b[12];
-    if (pwKwh < 10.0f) snprintf(b, sizeof(b), "%.1fkWh", pwKwh); else snprintf(b, sizeof(b), "%dkWh", (int)(pwKwh + 0.5f));
-    text(g, b, (PW - textW(b)) / 2, 15, 0x78AAFF);
+    // kWh di oggi: cifre strette 3x7 (il glifo 3x5 allungato) e "kWh" 3x5 a destra; sempre dentro l'arco
+    char nb[8];
+    if (pwKwh < 10.0f) snprintf(nb, sizeof(nb), "%.1f", pwKwh); else snprintf(nb, sizeof(nb), "%d", (int)(pwKwh + 0.5f));
+    int n = strlen(nb), nw = 0;
+    for (int i = 0; i < n; i++) nw += nb[i] == '.' ? 2 : 4;
+    nw -= 1;
+    int x = (PW - (nw + 3 + 11)) / 2;
+    uint32_t kc = 0x78AAFF;
+    for (int i = 0; i < n; i++) {
+      const char *f = strchr(CHARS, nb[i]);
+      if (nb[i] == '.') g.put(x, 21, kc);
+      else if (f) {
+        uint16_t gl = GL[f - CHARS];
+        static const uint8_t rowmap[7] = {0, 1, 1, 2, 3, 3, 4};
+        for (int r = 0; r < 7; r++) for (int c = 0; c < 3; c++) if (gl & (1 << (14 - (rowmap[r] * 3 + c)))) g.put(x + c, 15 + r, kc);
+      }
+      x += nb[i] == '.' ? 2 : 4;
+    }
+    text(g, "kWh", x + 2, 17, kc);
   } else {
     text(g, "kW", 13, 15, 0x8C8C8C);
   }
-  // onde in movimento: righe tratteggiate dell'ampiezza, sinusoide e onda raddrizzata con la media
-  const int cy = 24;
-  float ph = ms / 250.0f;
-  float amp = 1.0f + 2.0f * f;
-  for (int x = 0; x < PW; x += 2) { g.put(x, cy - 3, 0xFF9628); g.put(x, cy + 3, 0xFF9628); }
+  // onda in movimento, nitida a pixel interi: righe tratteggiate dell'ampiezza, riga centrale grigia e sinusoide
+  const int cy = 26;
+  float ph = nPan > 1 ? ms / 250.0f : sentFrames * 0.8f;  // un solo pannello: passo fisso per fotogramma inviato
+  static float ampS = 1.0f;
+  ampS += ((1.0f + 2.0f * f) - ampS) * 0.08f;
+  for (int x = 0; x < PW; x += 2) { g.put(x, cy - 3, 0x784614); g.put(x, cy + 3, 0x784614); }
   for (int x = 0; x < PW; x++) g.put(x, cy, 0x464646);
-  for (int x = 0; x < PW; x++) g.put(x, (int)lroundf(cy - amp * sinf(6.2831853f * (x - ph) / 16.0f)), lc);
-  float h = 4.0f * (0.45f + 0.55f * f);
-  for (int x = 0; x < PW; x++) {
-    int top = (int)lroundf(31 - h * fabsf(sinf(6.2831853f * (x - ph) / 16.0f)));
-    for (int y = top; y <= 31; y++) g.put(x, y, y == top ? 0x4678E6 : 0x1C3064);
-  }
-  int avg = (int)lroundf(31 - h * 2.0f / 3.14159265f);
-  for (int x = 1; x < PW; x += 2) g.put(x, avg, 0x3CDC64);
+  for (int x = 0; x < PW; x++) g.put(x, (int)lroundf(cy - ampS * sinf(6.2831853f * (x - floorf(ph)) / 16.0f)), lc);
+  if (inv) for (int k = 0; k < PW; k++) { g.put(k, 0, 0xFF0000); g.put(k, PH - 1, 0xFF0000); g.put(0, k, 0xFF0000); g.put(PW - 1, k, 0xFF0000); }
 }
 
 // el = ms dall'inizio della pagina
@@ -2320,12 +2338,14 @@ void setupWeb() {
   // ----- Home Assistant -----
   server.on("/ha", HTTP_GET, []() { traffic(); server.send(200, "text/html; charset=utf-8", HA_PAGE); });
   server.on("/api/ha/limits", HTTP_GET, []() {
-    server.send(200, "application/json", "{\"day\":" + String(pwLimDay, 2) + ",\"night\":" + String(pwLimNight, 2) + "}");
+    server.send(200, "application/json", "{\"day\":" + String(pwLimDay, 2) + ",\"night\":" + String(pwLimNight, 2) + ",\"sec\":" + String(pwSecNorm) + ",\"seca\":" + String(pwSecAlert) + "}");
   });
   server.on("/api/ha/limits", HTTP_POST, []() {  // day=kW di giorno, night=kW di notte/domenica/festivi
     if (server.hasArg("day")) pwLimDay = constrain(server.arg("day").toFloat(), 0.5f, 30.0f);
     if (server.hasArg("night")) pwLimNight = constrain(server.arg("night").toFloat(), 0.5f, 30.0f);
-    Preferences hp; hp.begin("bkha", false); hp.putFloat("ld", pwLimDay); hp.putFloat("ln", pwLimNight); hp.end();
+    if (server.hasArg("sec")) pwSecNorm = constrain(server.arg("sec").toInt(), 3, 120);
+    if (server.hasArg("seca")) pwSecAlert = constrain(server.arg("seca").toInt(), 3, 120);
+    Preferences hp; hp.begin("bkha", false); hp.putFloat("ld", pwLimDay); hp.putFloat("ln", pwLimNight); hp.putUShort("sc", pwSecNorm); hp.putUShort("sa", pwSecAlert); hp.end();
     server.send(200, "application/json", "{\"ok\":true}");
   });
   server.on("/api/ha/power", HTTP_POST, []() {  // w=watt, kwh=energia di oggi
@@ -2542,7 +2562,7 @@ void setup() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // sceglie l'access point col segnale migliore, non il primo trovato
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   migrateOld();
-  { Preferences hp; hp.begin("bkha", true); pwLimDay = hp.getFloat("ld", 3.3f); pwLimNight = hp.getFloat("ln", 6.0f); alexaN1 = hp.getString("n1", alexaN1); alexaN2 = hp.getString("n2", alexaN2); alexaN3 = hp.getString("n3", alexaN3); ledPct = hp.getUChar("lb", 20); if (ledPct) ledLast = ledPct; hp.end(); }
+  { Preferences hp; hp.begin("bkha", true); pwLimDay = hp.getFloat("ld", 3.3f); pwLimNight = hp.getFloat("ln", 6.0f); pwSecNorm = hp.getUShort("sc", 8); pwSecAlert = hp.getUShort("sa", 20); alexaN1 = hp.getString("n1", alexaN1); alexaN2 = hp.getString("n2", alexaN2); alexaN3 = hp.getString("n3", alexaN3); ledPct = hp.getUChar("lb", 20); if (ledPct) ledLast = ledPct; hp.end(); }
   xTaskCreate(resetTask, "reset", 2560, nullptr, 1, nullptr);
 
   WiFiManager wm;  // portale con ricerca delle reti e scelta della lingua
@@ -2633,7 +2653,14 @@ bool pageDone(const Page &p, uint32_t now) {
     case PG_WX: return el >= cfg.wxSecs * 1000UL;
     case PG_CITY: return el >= cfg.citySecs * 1000UL;
     case PG_FC: return el >= cfg.fcSecs * 1000UL;
-    case PG_POWER: return el >= (powerAlert() ? 20000UL : 8000UL);
+    case PG_POWER:
+      if (pwPin) {
+        if (el < 60000UL) return false;  // oltre il limite: pagina ferma per 1 minuto
+        pwPin = false;
+        pwPinEnd = now;
+        return true;
+      }
+      return el >= (powerAlert() ? pwSecAlert : pwSecNorm) * 1000UL;
     case PG_MSG: return el >= msgDurationMs(p.i);
   }
   return false;
@@ -2791,7 +2818,14 @@ void loop() {
     snapDigits(tmv);
   }
   static uint32_t alertAt = 0;
-  if (!tr.on && cur.t != PG_POWER && powerAlert() && now - alertAt > 60000UL && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
+  if (pwPin && !tr.on && (cur.t != PG_POWER || !pwFresh())) { pwPin = false; pwPinEnd = now; }  // sbloccata: dati scaduti o pagina cambiata
+  if (!tr.on && !pwPin && pwOver() && (pwPinEnd == 0 || now - pwPinEnd > 60000UL) && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
+    pwPin = true;  // limite superato: la pagina consumi si ferma 1 minuto e lampeggia
+    alertAt = now;
+    if (cur.t == PG_POWER) pageSince = now;
+    else { tr.on = true; tr.from = cur; tr.to = Page{PG_POWER, 0}; tr.start = now; }
+  }
+  if (!tr.on && cur.t != PG_POWER && !pwOver() && powerAlert() && now - alertAt > 60000UL && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
     alertAt = now;  // consumo oltre l'85% del limite: la pagina Consumi passa in primo piano
     tr.on = true; tr.from = cur; tr.to = Page{PG_POWER, 0}; tr.start = now;
   }
