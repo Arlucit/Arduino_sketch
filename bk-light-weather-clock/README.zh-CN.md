@@ -70,7 +70,7 @@
 
 1. **电表限额**：白天限额（默认 3.3 kW）以及 23:30-07:00、周日和意大利法定假日的限额（默认 6 kW）。当用电量超过限额的 85% 时，用电页面会插到其他页面之前显示。
 2. **Home Assistant**：填写你的传感器（功率 W 和当日 kWh）；页面会生成 YAML，复制到 `configuration.yaml` 或 package 中即可。使用 `bkclock.local`，因此不需要固定 IP。该文件会创建灯“Pannello BK Clock”、灯“LED scheda BK Clock”、样式选择器（0-7）、消息输入框和重启按钮，以及每 10 秒向面板发送用电量和滚动消息的自动化。
-3. **面板上的用电量**：专门的页面用圆形仪表实时显示 kW 及限额（绿、橙、红）；只有数据是最新的（不到 30 秒）才会显示。
+3. **面板上的用电量**：专门的页面用半圆仪表实时显示 kW 及限额（绿、橙、红），下方有两条移动的波形（正弦波和带平均值的整流波）；数字下方的文字每 4 秒在“kW”和今日 kWh 之间切换；只有数据是最新的（不到 30 秒）才会显示。
 4. **Alexa**：开发板显示为三盏 Philips Hue 灯（“Pannello orologio”用于开关面板和调节亮度，“Stile orologio”用亮度选择样式，“LED scheda”控制 LED）。在页面中设置名称，然后说 *“Alexa, discover devices”*（Alexa，搜索设备）。适用于内置 Hue 网桥的 Echo 设备；其他设备需要 Home Assistant Cloud 之类的桥接。
 5. **自行开发用的 API**：`POST /api/ha/power?w=&kwh=`、`POST /api/ha/cmd?on=0|1&br=&style=&msg=`、`POST /api/ha/led?br=0..100`、`GET /api/ha/state`、`GET|POST /api/ha/limits`、`GET|POST /api/ha/alexa`、`POST /api/reboot`。
 
@@ -136,6 +136,7 @@ RGB LED（DevKitC-1 v1.0 为 GPIO48，v1.1 为 GPIO38：固件同时驱动两者
 
 | 版本 | 文件 | 更新内容 |
 |---|---|---|
+| 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | 修复用电仪表的颜色（1.7.2 把圆形改为半圆，加入波形和当日 kWh） |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant、用电量、Alexa、RGB LED（用电仪表的渐变颜色有误：已在 1.7.1 修复） |
 | 1.3.3 | [BKLightClock-1.3.3.bin](web/firmware/archivio/BKLightClock-1.3.3.bin) | Wi-Fi 更稳定：选择信号最好的接入点，不再因路由器检查而重启 |
 | 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | 网页中的样式缩略图和模拟 |

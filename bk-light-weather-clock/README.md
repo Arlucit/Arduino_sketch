@@ -68,7 +68,7 @@ Apri `http://bkclock.local/ha` (o dalla pagina delle impostazioni): da lì fai t
 
 1. **Limiti del contatore**: limite di giorno (di serie 3,3 kW) e limite per le fasce 23:30-07:00, domenica e festivi italiani (di serie 6 kW). Quando i consumi superano l'85% del limite la pagina dei consumi passa davanti alle altre.
 2. **Home Assistant**: indica i tuoi sensori (potenza in W e kWh del giorno); la pagina genera il file YAML da copiare in `configuration.yaml` o in un package. Usa `bkclock.local`, quindi non serve un IP fisso. Il file crea la luce "Pannello BK Clock", la luce "LED scheda BK Clock", il selettore dello stile (0-7), il campo messaggio e il tasto di riavvio, più le automazioni che mandano al pannello i consumi ogni 10 secondi e i messaggi scorrevoli.
-3. **Consumi sul pannello**: una pagina dedicata mostra i kW in diretta su un indicatore circolare rispetto al limite (verde, arancione, rosso); compare solo se i dati sono recenti (meno di 30 secondi).
+3. **Consumi sul pannello**: una pagina dedicata mostra i kW in diretta su un semicerchio rispetto al limite (verde, arancione, rosso), con sotto due onde in movimento (sinusoide e onda raddrizzata con la media); sotto le cifre la scritta alterna ogni 4 secondi "kW" e i kWh consumati oggi; compare solo se i dati sono recenti (meno di 30 secondi).
 4. **Alexa**: la scheda si presenta come tre lampade Philips Hue ("Pannello orologio" per accendere/spegnere e regolare la luminosità del pannello, "Stile orologio" per scegliere lo stile con la luminosità, "LED scheda" per il LED). Scegli i nomi nella pagina, poi di' *"Alexa, cerca dispositivi"*. Funziona con gli Echo che hanno l'hub Hue integrato; con gli altri serve un ponte come Home Assistant Cloud.
 5. **API per chi vuole farsi da solo**: `POST /api/ha/power?w=&kwh=`, `POST /api/ha/cmd?on=0|1&br=&style=&msg=`, `POST /api/ha/led?br=0..100`, `GET /api/ha/state`, `GET|POST /api/ha/limits`, `GET|POST /api/ha/alexa`, `POST /api/reboot`.
 
@@ -134,6 +134,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
+| 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | Corretti i colori dell'indicatore dei consumi (in 1.7.2 il cerchio diventa semicerchio con onde e kWh del giorno) |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant, consumi, Alexa, LED RGB (nell'indicatore dei consumi i colori del gradiente erano sbagliati: corretto in 1.7.1) |
 | 1.3.3 | [BKLightClock-1.3.3.bin](web/firmware/archivio/BKLightClock-1.3.3.bin) | Wi-Fi piu stabile: sceglie l'access point col segnale migliore e non si riavvia piu per un controllo del router |
 | 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Miniature e simulazione degli stili nella pagina web |

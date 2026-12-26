@@ -30,7 +30,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.1"
+#define FW_VER "1.7.2"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -1214,26 +1214,48 @@ static void dig57(Canvas &g, int d, int x, int y, uint32_t c) {
 }
 static void pagePower(Canvas &g) {
   g.clear();
+  uint32_t ms = millis();
   float kw = pwW / 1000.0f, lim = curLimitKw();
-  float f = kw / lim; if (f < 0) f = 0; if (f > 1) f = 1;
   float lf = kw / lim;
+  float f = lf < 0 ? 0 : (lf > 1 ? 1 : lf);
   uint32_t lc = pwColor(lf);
-  const int N = 44, lit = (int)(f * N + 0.5f);
-  for (int i = 0; i < N; i++) {
-    float t = (float)i / (N - 1);
+  // semicerchio in alto: fascia di 2 pixel con gradiente verde-ambra-rosso, la parte oltre il consumo e' spenta
+  for (int y = 0; y < 16; y++) for (int x = 0; x < PW; x++) {
+    float dx = x - 15.5f, dy = y - 15.5f;
+    float r = sqrtf(dx * dx + dy * dy);
+    if (r < 13.0f || r > 14.8f || dy > -0.5f) continue;
+    float t = (atan2f(dy, dx) * 57.29578f + 180.0f) / 180.0f;
     uint32_t c = t < 0.6f ? lerpC(0x3CDC78, 0xFFB020, t / 0.6f) : lerpC(0xFFB020, 0xFF463C, (t - 0.6f) / 0.4f);
-    if (i >= lit) c = dim16(c);
-    float a = (135.0f + 270.0f * t) * 0.0174533f;
-    for (int r = 13; r <= 14; r++) g.put(16 + (int)lroundf(cosf(a) * r), 16 + (int)lroundf(sinf(a) * r), c);
+    if (t > f) c = dim16(c);
+    g.put(x, y, c);
   }
   int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
-  dig57(g, v / 100, 7, 9, lc);
-  g.put(13, 15, lc);
-  dig57(g, (v / 10) % 10, 15, 9, lc);
-  dig57(g, v % 10, 21, 9, lc);
-  text(g, "kW", 10, 19, 0x8C8C8C);
-  static const uint8_t bolt[5] = {0x1, 0x2, 0x7, 0x2, 0x4};  // fulmine 3x5
-  for (int r = 0; r < 5; r++) for (int k = 0; k < 3; k++) if (bolt[r] & (1 << k)) g.put(15 + k, 27 + r, lc);
+  dig57(g, v / 100, 7, 7, lc);
+  g.put(13, 13, lc);
+  dig57(g, (v / 10) % 10, 15, 7, lc);
+  dig57(g, v % 10, 21, 7, lc);
+  // sotto le cifre: "kW" e, ogni 4 secondi, i kWh di oggi
+  if (((ms / 4000) & 1) && pwKwh > 0.0f) {
+    char b[12];
+    if (pwKwh < 10.0f) snprintf(b, sizeof(b), "%.1fkWh", pwKwh); else snprintf(b, sizeof(b), "%dkWh", (int)(pwKwh + 0.5f));
+    text(g, b, (PW - textW(b)) / 2, 15, 0x78AAFF);
+  } else {
+    text(g, "kW", 13, 15, 0x8C8C8C);
+  }
+  // onde in movimento: righe tratteggiate dell'ampiezza, sinusoide e onda raddrizzata con la media
+  const int cy = 24;
+  float ph = ms / 250.0f;
+  float amp = 1.0f + 2.0f * f;
+  for (int x = 0; x < PW; x += 2) { g.put(x, cy - 3, 0xFF9628); g.put(x, cy + 3, 0xFF9628); }
+  for (int x = 0; x < PW; x++) g.put(x, cy, 0x464646);
+  for (int x = 0; x < PW; x++) g.put(x, (int)lroundf(cy - amp * sinf(6.2831853f * (x - ph) / 16.0f)), lc);
+  float h = 4.0f * (0.45f + 0.55f * f);
+  for (int x = 0; x < PW; x++) {
+    int top = (int)lroundf(31 - h * fabsf(sinf(6.2831853f * (x - ph) / 16.0f)));
+    for (int y = top; y <= 31; y++) g.put(x, y, y == top ? 0x4678E6 : 0x1C3064);
+  }
+  int avg = (int)lroundf(31 - h * 2.0f / 3.14159265f);
+  for (int x = 1; x < PW; x += 2) g.put(x, avg, 0x3CDC64);
 }
 
 // el = ms dall'inizio della pagina

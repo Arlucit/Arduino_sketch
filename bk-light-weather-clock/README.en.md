@@ -68,7 +68,7 @@ Open `http://bkclock.local/ha` (or from the settings page): you do everything th
 
 1. **Meter limits**: daytime limit (default 3.3 kW) and limit for 23:30-07:00, Sundays and Italian public holidays (default 6 kW). When power use goes above 85% of the limit, the power page jumps ahead of the others.
 2. **Home Assistant**: enter your sensors (power in W and kWh for the day); the page generates the YAML to copy into `configuration.yaml` or a package. It uses `bkclock.local`, so no fixed IP is needed. The file creates the light "Pannello BK Clock", the light "LED scheda BK Clock", the style selector (0-7), the message field and the restart button, plus the automations that send power use to the panel every 10 seconds and the scrolling messages.
-3. **Power use on the panel**: a dedicated page shows live kW on a circular gauge against the limit (green, orange, red); it appears only if the data is recent (less than 30 seconds).
+3. **Power use on the panel**: a dedicated page shows live kW on a half-circle gauge against the limit (green, orange, red), with two moving waves below (a sine wave and a rectified wave with its average); under the digits the label switches every 4 seconds between "kW" and today's kWh; it appears only if the data is recent (less than 30 seconds).
 4. **Alexa**: the board shows up as three Philips Hue lamps ("Pannello orologio" to switch the panel on/off and set its brightness, "Stile orologio" to choose the style with the brightness, "LED scheda" for the LED). Choose the names on the page, then say *"Alexa, discover devices"*. It works with Echo devices that have the built-in Hue hub; for the others you need a bridge such as Home Assistant Cloud.
 5. **API for DIY**: `POST /api/ha/power?w=&kwh=`, `POST /api/ha/cmd?on=0|1&br=&style=&msg=`, `POST /api/ha/led?br=0..100`, `GET /api/ha/state`, `GET|POST /api/ha/limits`, `GET|POST /api/ha/alexa`, `POST /api/reboot`.
 
@@ -134,6 +134,7 @@ Old versions are in the [`web/firmware/archivio`](web/firmware/archivio/) folder
 
 | Version | File | What's new |
 |---|---|---|
+| 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | Fixed the colors of the power gauge (1.7.2 turns the circle into a half-circle with waves and the day's kWh) |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant, power use, Alexa, RGB LED (the gradient colors of the power gauge were wrong: fixed in 1.7.1) |
 | 1.3.3 | [BKLightClock-1.3.3.bin](web/firmware/archivio/BKLightClock-1.3.3.bin) | More stable Wi-Fi: picks the access point with the best signal and no longer restarts because of a router check |
 | 1.3.1 | [BKLightClock-1.3.1.bin](web/firmware/archivio/BKLightClock-1.3.1.bin) | Thumbnails and simulation of the styles in the web page |
