@@ -134,7 +134,7 @@ Old versions are in the [`web/firmware/archivio`](web/firmware/archivio/) folder
 
 | Version | File | What's new |
 |---|---|---|
-| 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | Background visible in the power half-circle (1.7.20 adds the GitHub version list in the web page and updates even with little free memory) |
+| 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | Background visible in the power half-circle (1.7.21 adds the GitHub version list in the web page and updates even with little free memory) |
 | 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Over-limit alarm and adjustable times (1.7.18 keeps the background color visible in the empty part of the half-circle) |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | Power page with half-circle, waves and the day's kWh (1.7.17 adds the over-limit alarm, adjustable times, a sharp wave) |
 | 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | Fixed the colors of the power gauge (1.7.2 turns the circle into a half-circle with waves and the day's kWh) |
