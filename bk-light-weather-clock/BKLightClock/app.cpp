@@ -30,7 +30,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.18"
+#define FW_VER "1.7.20"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -501,7 +501,7 @@ String updNew = "";  // versione disponibile ("" = nessuna)
 String updBin = "";  // percorso del file del programma, relativo a UPD_BASE
 String updState = "";
 volatile int updPct = -1;
-volatile bool updGo = false, updCheckNow = true, updBusy = false;
+volatile bool updCheckNow = true, updBusy = false;
 
 static int verNum(const String &v) {
   int a = 0, b = 0, c = 0;
@@ -600,16 +600,11 @@ void updTask(void *) {
   for (;;) {
     vTaskDelay(2000 / portTICK_PERIOD_MS);
     if (WiFi.status() != WL_CONNECTED) continue;
-    if (updGo) {
-      updGo = false;
-      if (updNew.length()) updInstall();
-      continue;
-    }
     if (millis() > 60000 && (updCheckNow || millis() - last > 6UL * 3600 * 1000)) {
       updCheckNow = false;
       last = millis();
       if (ESP.getFreeHeap() > 70000) updCheck();
-      else updState = "Controllo rinviato: poca memoria";
+      else updState = "Poca memoria: per controllare riavvia la scheda";
     }
   }
 }
@@ -2329,8 +2324,11 @@ void setupWeb() {
   });
   server.on("/api/upd/go", HTTP_POST, []() {
     if (!updNew.length() || updBusy) { server.send(409, "text/plain", "Nessun aggiornamento da installare"); return; }
-    updGo = true;
+    // si scarica al riavvio, prima di Bluetooth e server web: li' la memoria e' quasi tutta libera
+    prefs.putBool("updgo", true);
     server.send(200, "application/json", "{\"ok\":true}");
+    delay(400);
+    ESP.restart();
   });
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/city/add", HTTP_POST, handleCityAdd);
@@ -2593,6 +2591,15 @@ void setup() {
       prefs.putUChar("lang", cfg.lang);
       langKnown = true;
     }
+
+  // Controllo (ed eventuale installazione richiesta) con Bluetooth e server web ancora spenti
+  {
+    bool go = prefs.getBool("updgo", false);
+    if (go) prefs.remove("updgo");  // tolto subito: se qualcosa va storto non si riprova all'infinito
+    updCheck();
+    updCheckNow = false;
+    if (go && updNew.length()) updInstall();  // se riesce riavvia; se no l'avvio prosegue normalmente
+  }
 
   WiFi.setSleep(true);  // obbligatorio con Wi-Fi + Bluetooth
   if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);

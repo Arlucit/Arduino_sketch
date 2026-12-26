@@ -1,6 +1,6 @@
 {
   "name": "B.K. Light Clock (pannello Action)",
-  "version": "1.7.18",
+  "version": "1.7.20",
   "new_install_prompt_erase": true,
   "builds": [
     {
