@@ -17,6 +17,11 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+extern "C" {
+#include "lwip/etharp.h"
+#include "lwip/netif.h"
+#include "lwip/tcpip.h"
+}
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
@@ -62,7 +67,7 @@
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.5.0"
+#define FW_VER "1.5.3"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -2184,6 +2189,9 @@ static float curLimitKw() {
   return powerLimitKw(t);
 }
 static bool powerAlert() { return pwFresh() && (pwW / 1000.0f) > 0.85f * curLimitKw(); }
+static bool pwOver() { return pwFresh() && (pwW / 1000.0f) > curLimitKw(); }  // oltre il limite del contatore
+static bool pwPin = false;      // pagina consumi bloccata per 1 minuto dopo il superamento del limite
+static uint32_t pwPinEnd = 0;   // quando si e' sbloccata l'ultima volta
 static uint32_t lerpC(uint32_t a, uint32_t b, float t) {  // con segno: i canali scendono e salgono
   int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
   int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
@@ -2211,26 +2219,30 @@ static void smallText(const char *s, int x, int y, uint16_t c) {
 }
 // Pagina consumi: kW grandi, barra a segmenti (verde, ambra, rosso), kWh di oggi e limite in vigore
 static void paintPower() {
-  g->fillScreen(0);
   float kw = pwW / 1000.0f, lim = curLimitKw();
   float lf = lim > 0 ? kw / lim : 0, f = lf < 0 ? 0 : lf > 1 ? 1 : lf;
-  uint16_t lc = c565(lf < 0.60f ? 0x3DDC84 : lf < 0.85f ? 0xFFB020 : 0xFF463C);
+  bool inv = pwOver() && ((millis() / 300) & 1);  // oltre il limite: cornice rossa e cifre bianche/colorate alternate, sfondo nero
+  g->fillScreen(0);  // sfondo sempre nero: il testo resta nitido; lampeggiano cornice e colore delle cifre
+  if (inv) g->drawRect(0, 0, PANEL_W, PANEL_H, RGB(255, 0, 0));  // cornice rossa piena, ben visibile anche da lontano
+  uint16_t lc = inv ? RGB(255, 255, 255) : c565(lf < 0.60f ? 0x3DDC84 : lf < 0.85f ? 0xFFB020 : 0xFF463C);
   int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
   bigDigit(v / 100, 1, 2, lc);
   g->fillRect(12, 14, 2, 2, lc);
   bigDigit((v / 10) % 10, 16, 2, lc);
   bigDigit(v % 10, 28, 2, lc);
-  uint16_t grey = RGB(140, 140, 140);
+  uint16_t grey = inv ? RGB(255, 255, 255) : RGB(140, 140, 140);
   smallText("kWh", 44, 2, grey);
   char b[12];
   snprintf(b, sizeof(b), "%.1f", pwKwh);
-  smallText(b, 40, 11, RGB(0, 205, 255));
+  smallText(b, 40, 11, inv ? RGB(255, 255, 255) : RGB(0, 205, 255));
   const int N = 30, lit = (int)(f * N + 0.5f);
   for (int i = 0; i < N; i++) {
     float t = (float)i / (N - 1);
     uint32_t c = t < 0.6f ? lerpC(0x3CDC78, 0xFFB020, t / 0.6f) : lerpC(0xFFB020, 0xFF463C, (t - 0.6f) / 0.4f);
     if (i >= lit) c = dim16(c);
-    g->fillRect(2 + i * 2, 19, 2, 5, c565(c));
+    uint16_t sc = c565(c);
+    if (inv) sc = i >= lit ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    g->fillRect(2 + i * 2, 19, 2, 5, sc);
   }
   smallText("0", 2, 25, grey);
   snprintf(b, sizeof(b), "%.1f kW", lim);
@@ -2463,6 +2475,7 @@ void setupDisplay() {
   flip();
 }
 
+static void netWatchTask(void *);
 void setup() {
   Serial.begin(9600);
   Serial.printf("Avvio v" FW_VER ", causa reset %d, RAM libera %u\n", (int)esp_reset_reason(), (unsigned)ESP.getFreeHeap());
@@ -2530,6 +2543,7 @@ void setup() {
 
   WiFi.setSleep(false);  // niente risparmio energetico: la pagina web risponde molto piu' in fretta
   xTaskCreatePinnedToCore(weatherTask, "weather", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreate(netWatchTask, "netwatch", 4096, nullptr, 1, nullptr);
 
   String ip = WiFi.localIP().toString();
   marquee("Config: http://" + ip + " o http://" HOSTNAME ".local", RGB(0, 220, 255), 12);
@@ -2547,6 +2561,46 @@ void applyAp() {
   } else {
     WiFi.softAPdisconnect(true);
     if (WiFi.getMode() != WIFI_STA) WiFi.mode(WIFI_STA);
+  }
+}
+
+// Controllo di rete: ogni 30 s prova il DNS e il router. Se nessuno dei due risponde (collegamento "connesso" ma morto),
+// dopo 1,5 minuti riconnette il Wi-Fi e dopo 4 minuti riavvia la scheda. Se risponde il router ma non internet, non fa nulla.
+static void garpCb(void *) {
+  if (netif_default) etharp_gratuitous(netif_default);
+}
+static void netWatchTask(void *) {
+  int dead = 0;
+  uint32_t lastRejoin = 0;
+  vTaskDelay(120000 / portTICK_PERIOD_MS);  // lascia finire l'avvio
+  for (;;) {
+    vTaskDelay(15000 / portTICK_PERIOD_MS);
+    if (WiFi.status() != WL_CONNECTED || WiFi.getMode() == WIFI_AP) { dead = 0; continue; }  // ci pensa maintainWifi
+    tcpip_callback(garpCb, nullptr);  // annuncia l'indirizzo al router/AP: evita che si "dimentichino" la scheda e che Home Assistant non la raggiunga piu'
+    // dati da Home Assistant arrivati in passato ma fermi da oltre 3 minuti, mentre la rete in uscita funziona: ci si riassocia al router
+    if (pwMs != 0 && millis() - pwMs > 180000UL && millis() - lastRejoin > 600000UL) {
+      lastRejoin = millis();
+      Serial.println("[NET] niente da Home Assistant: nuova associazione al Wi-Fi");
+      WiFi.disconnect();
+      delay(300);
+      WiFi.reconnect();
+      continue;
+    }
+    IPAddress ip;
+    bool dnsOk = WiFi.hostByName("pool.ntp.org", ip) == 1;
+    bool gwOk = true;
+    if (!dnsOk) {  // router: una risposta (anche "rifiutato") arriva subito, il silenzio dura fino al timeout
+      WiFiClient c;
+      uint32_t t0 = millis();
+      bool conn = c.connect(WiFi.gatewayIP(), 80, 1500);
+      gwOk = conn || millis() - t0 < 1000;
+      c.stop();
+    }
+    if (dnsOk || gwOk) { dead = 0; continue; }
+    dead++;
+    Serial.printf("[NET] nessuna risposta (%d)\n", dead);
+    if (dead == 3) { WiFi.disconnect(); delay(200); WiFi.reconnect(); }
+    if (dead >= 8) ESP.restart();
   }
 }
 
@@ -2606,7 +2660,14 @@ bool pageDone(const Page &p, uint32_t now) {
     case PG_CITY: return el >= cfg.citySecs * 1000UL;
     case PG_FC: return el >= (cfg.wxSecs < 8 ? 8 : cfg.wxSecs) * 1000UL;
     case PG_MSG: return el >= msgDurationMs(p.i);
-    case PG_POWER: return el >= (powerAlert() ? 20000UL : 8000UL);
+    case PG_POWER:
+      if (pwPin) {
+        if (el < 60000UL) return false;  // oltre il limite: pagina ferma per 1 minuto
+        pwPin = false;
+        pwPinEnd = now;
+        return true;
+      }
+      return el >= (powerAlert() ? 20000UL : 8000UL);
     case PG_HAM: return el >= haDurMs;
   }
   return false;
@@ -2727,13 +2788,19 @@ void loop() {
   }
 
   static uint32_t alertAt = 0;
+  if (pwPin && !tr.on && (cur.t != PG_POWER || !pwFresh())) { pwPin = false; pwPinEnd = now; }  // sbloccata: dati scaduti o pagina cambiata
   if (!tr.on && haMsgNew) {  // messaggio da Home Assistant: si mostra subito
     haMsgNew = false;
     if (!panelOff && haMsg.length() > 0) {
       haDurMs = haDuration();
       tr.on = true; tr.from = cur; tr.to = Page{PG_HAM, 0}; tr.start = now;
     }
-  } else if (!tr.on && cur.t != PG_POWER && cur.t != PG_HAM && powerAlert() && now - alertAt > 60000UL && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
+  } else if (!tr.on && cur.t != PG_HAM && !pwPin && pwOver() && (pwPinEnd == 0 || now - pwPinEnd > 60000UL) && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
+    pwPin = true;  // limite superato: la pagina consumi si ferma 1 minuto e lampeggia
+    alertAt = now;
+    if (cur.t == PG_POWER) pageSince = now;
+    else { tr.on = true; tr.from = cur; tr.to = Page{PG_POWER, 0}; tr.start = now; }
+  } else if (!tr.on && cur.t != PG_POWER && cur.t != PG_HAM && !pwOver() && powerAlert() && now - alertAt > 60000UL && findPage(pg, np, Page{PG_POWER, 0}) >= 0) {
     alertAt = now;  // consumi vicini al limite: la pagina salta davanti alle altre
     tr.on = true; tr.from = cur; tr.to = Page{PG_POWER, 0}; tr.start = now;
   }
