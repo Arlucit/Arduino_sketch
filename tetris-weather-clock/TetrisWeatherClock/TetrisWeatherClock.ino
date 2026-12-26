@@ -67,7 +67,7 @@ extern "C" {
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.5.3"
+#define FW_VER "1.5.4"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -210,6 +210,7 @@ volatile bool haMsgNew = false;
 volatile float pwW = 0, pwKwh = 0;  // potenza istantanea (W) e energia di oggi (kWh)
 volatile uint32_t pwMs = 0;         // quando e' arrivato l'ultimo dato
 volatile bool panelOff = false;     // spento da Home Assistant
+uint16_t pwSecNorm = 8, pwSecAlert = 20;  // secondi di permanenza della pagina consumi (normale / oltre l'85% del limite), impostabili dalla pagina /ha
 float pwLimDay = 3.3f, pwLimNight = 6.0f;  // limiti del contatore in kW (impostabili dalla pagina /ha)
 uint32_t haDurMs = 0;
 
@@ -2244,9 +2245,18 @@ static void paintPower() {
     if (inv) sc = i >= lit ? RGB(0, 0, 0) : RGB(255, 255, 255);
     g->fillRect(2 + i * 2, 19, 2, 5, sc);
   }
-  smallText("0", 2, 25, grey);
-  snprintf(b, sizeof(b), "%.1f kW", lim);
+  snprintf(b, sizeof(b), "%.1fkW", lim);
   smallText(b, 62 - 6 * (int)strlen(b) + 1, 25, grey);
+  // onda in movimento in basso a sinistra: righe tratteggiate dell'ampiezza, riga centrale grigia e sinusoide (piu alta con piu consumo)
+  static float ampS = 1.0f;
+  ampS += ((1.0f + 2.0f * f) - ampS) * 0.08f;
+  float ph = floorf(millis() / 120.0f);
+  uint16_t dash = inv ? RGB(255, 0, 0) : RGB(120, 70, 20), mid = RGB(70, 70, 70);
+  for (int x = 2; x <= 30; x++) {
+    if ((x & 1) == 0) { g->drawPixel(x, 25, dash); g->drawPixel(x, 31, dash); }
+    g->drawPixel(x, 28, mid);
+  }
+  for (int x = 2; x <= 30; x++) g->drawPixel(x, (int)lroundf(28 - ampS * sinf(6.2831853f * (x - ph) / 12.0f)), lc);
 }
 // Messaggio scritto da Home Assistant: una volta sola, in giallo
 static String haText() { String t = haMsg; return t; }
@@ -2370,12 +2380,14 @@ void setupWeb() {
   setupHue();
   server.on("/ha", HTTP_GET, []() { server.send(200, "text/html; charset=utf-8", HA_PAGE); });
   server.on("/api/ha/limits", HTTP_GET, []() {
-    server.send(200, "application/json", "{\"day\":" + String(pwLimDay, 2) + ",\"night\":" + String(pwLimNight, 2) + "}");
+    server.send(200, "application/json", "{\"day\":" + String(pwLimDay, 2) + ",\"night\":" + String(pwLimNight, 2) + ",\"sec\":" + String(pwSecNorm) + ",\"seca\":" + String(pwSecAlert) + "}");
   });
   server.on("/api/ha/limits", HTTP_POST, []() {  // day=kW di giorno, night=kW di notte/domenica/festivi
     if (server.hasArg("day")) pwLimDay = constrain(server.arg("day").toFloat(), 0.5f, 30.0f);
     if (server.hasArg("night")) pwLimNight = constrain(server.arg("night").toFloat(), 0.5f, 30.0f);
-    Preferences hp; hp.begin("tcha", false); hp.putFloat("ld", pwLimDay); hp.putFloat("ln", pwLimNight); hp.end();
+    if (server.hasArg("sec")) pwSecNorm = constrain(server.arg("sec").toInt(), 3, 120);
+    if (server.hasArg("seca")) pwSecAlert = constrain(server.arg("seca").toInt(), 3, 120);
+    Preferences hp; hp.begin("tcha", false); hp.putFloat("ld", pwLimDay); hp.putFloat("ln", pwLimNight); hp.putUShort("sc", pwSecNorm); hp.putUShort("sa", pwSecAlert); hp.end();
     server.send(200, "application/json", "{\"ok\":true}");
   });
   server.on("/api/ha/power", HTTP_POST, []() {  // w=watt, kwh=energia di oggi
@@ -2485,7 +2497,7 @@ void setup() {
   if (!LittleFS.begin(true)) Serial.println("LittleFS: errore");
   LittleFS.remove("/up.bin");
   loadSettings();
-  { Preferences hp; hp.begin("tcha", true); pwLimDay = hp.getFloat("ld", 3.3f); pwLimNight = hp.getFloat("ln", 6.0f); alexaN1 = hp.getString("n1", alexaN1); alexaN2 = hp.getString("n2", alexaN2); hp.end(); }
+  { Preferences hp; hp.begin("tcha", true); pwLimDay = hp.getFloat("ld", 3.3f); pwLimNight = hp.getFloat("ln", 6.0f); pwSecNorm = hp.getUShort("sc", 8); pwSecAlert = hp.getUShort("sa", 20); alexaN1 = hp.getString("n1", alexaN1); alexaN2 = hp.getString("n2", alexaN2); hp.end(); }
   initColors();
   setupDisplay();
   showLines("Avvio...");
@@ -2667,7 +2679,7 @@ bool pageDone(const Page &p, uint32_t now) {
         pwPinEnd = now;
         return true;
       }
-      return el >= (powerAlert() ? 20000UL : 8000UL);
+      return el >= (powerAlert() ? pwSecAlert : pwSecNorm) * 1000UL;
     case PG_HAM: return el >= haDurMs;
   }
   return false;

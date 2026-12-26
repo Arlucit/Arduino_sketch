@@ -73,6 +73,7 @@ Dalla pagina si gestiscono: città (aggiungi, rimuovi, rendi principale, previsi
 - **Consumi in diretta**: una pagina nella rotazione mostra i kW in cifre grandi, una barra a segmenti (verde, ambra, rossa) e i kWh di oggi. Compare solo se Home Assistant manda il dato (valido 90 secondi); se la potenza supera l'85% del limite, la pagina passa subito davanti alle altre.
 - **Limiti del contatore**: 3,3 kW di giorno, 6 kW dalle 23:30 alle 7:00, la domenica e nei festivi italiani (compreso il Lunedì dell'Angelo). Si cambiano dalla pagina `http://tetrisclock.local/ha`.
 - **Allarme oltre il limite** (dalla 1.5.3): quando la potenza supera il limite in vigore la pagina consumi resta ferma 1 minuto, su sfondo nero con cornice rossa e cifre che lampeggiano tra bianco e colore; poi riprende il giro e, se la potenza è ancora oltre il limite, l'allarme torna dopo un altro minuto.
+- **Tempi regolabili e onda** (dalla 1.5.4): dalla pagina `/ha` imposti i secondi della pagina consumi (3-120) e quelli con consumi oltre l'85% del limite; in basso a sinistra scorre una sinusoide che si alza con il consumo.
 - **Controllo di rete** (dalla 1.5.3): la scheda controlla da sola che il Wi-Fi funzioni e, se la rete si blocca, si riassocia al router (e come ultima risorsa si riavvia), così i consumi riprendono senza intervento.
 - **Home Assistant**: la pagina `/ha` genera il pacchetto YAML da copiare in `/config/packages/tetrisclock.yaml` (luce con luminosità, stile dell'orologio, messaggio giallo scorrevole, riavvio, invio dei consumi). API: `/api/ha/power` (POST `w`, `kwh`), `/api/ha/cmd` (POST `on`, `br`, `style`, `msg`), `/api/ha/state`, `/api/ha/limits`.
 - **Alexa**: la scheda si presenta come due lampade Philips Hue («Orologio Tetris» per acceso/spento e luminosità, «Stile Tetris» dove la luminosità sceglie lo stile). Non servono abbonamenti: «Alexa, cerca dispositivi». I nomi si cambiano da `/ha`.
@@ -193,6 +194,7 @@ Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Versione | Novita |
 |---|---|
+| 1.5.4 | Tempi della pagina consumi regolabili dal web e onda in movimento sulla pagina consumi. Aggiornabile via OTA dalla 1.5.0 |
 | 1.5.3 | Allarme oltre il limite del contatore (pagina ferma 1 minuto, cornice rossa lampeggiante su nero) e controllo di rete contro i blocchi del Wi-Fi. Aggiornabile via OTA dalla 1.5.0 |
 | 1.5.0 | Consumi in diretta sul pannello (kW, barra a segmenti, kWh), limiti del contatore 3,3/6 kW, pagina `/ha` con pacchetto Home Assistant (luce, stile, messaggi, riavvio) e Alexa (due lampade Hue). Aggiornabile via OTA dalla 1.4.0 |
 | 1.4.0 | Nuovo stile di orologio 8 «Tetris meteo»: blocchi che scendono ogni secondo, nome della città, meteo e previsioni di 3 giorni sul display, con anteprima animata nella pagina web. Aggiornabile via OTA dalla 1.3.0 |
