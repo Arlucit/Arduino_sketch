@@ -67,7 +67,7 @@ extern "C" {
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.5.4"
+#define FW_VER "1.5.5"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)

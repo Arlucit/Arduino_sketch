@@ -152,6 +152,10 @@ a{color:var(--acc)}
   <div class="mut" id="fwst">--</div>
   <button type="button" id="fwgo" style="display:none"></button>
   <button type="button" id="fwchk" data-i="fw_chk"></button>
+  <label for="ghv" data-i="fw_gh"></label>
+  <select id="ghv"></select>
+  <button type="button" id="ghbtn" data-i="fw_ghbtn"></button>
+  <div class="mut" data-i="fw_ghinfo"></div>
   <details style="margin-top:10px"><summary class="mut" data-i="fw_own"></summary>
   <div class="mut"><span data-i="fw_file"></span> <code>TetrisWeatherClock.ino.bin</code></div>
   <input type="file" id="fwfile" accept=".bin">
@@ -324,7 +328,13 @@ fw_ver:["Versione installata","Installed version","Versión instalada","Version 
 fw_info:["La scheda controlla da sola se ce n'è una nuova; quando c'è basta premere Installa. Le impostazioni restano.","The board checks by itself for a new one; when there is one just press Install. Your settings are kept.","La placa busca sola si hay una nueva; cuando la hay basta pulsar Instalar. Los ajustes se conservan.","La carte vérifie seule s'il y en a une nouvelle ; il suffit alors d'appuyer sur Installer. Les réglages sont conservés.","Die Platine prüft selbst, ob es eine neue gibt; dann genügt Installieren. Die Einstellungen bleiben erhalten."],
 fw_chk:["Cerca aggiornamenti","Check for updates","Buscar actualizaciones","Chercher des mises à jour","Nach Updates suchen"],
 fw_go:["Installa la versione {0}","Install version {0}","Instalar la versión {0}","Installer la version {0}","Version {0} installieren"],
-fw_own:["Oppure scegli tu il file","Or pick the file yourself","O elige tú el archivo","Ou choisissez le fichier","Oder wähle die Datei selbst"],
+fw_own:["Oppure scegli un file dal tuo dispositivo","Or pick a file from your device","O elige un archivo de tu dispositivo","Ou choisissez un fichier sur votre appareil","Oder wähle eine Datei von deinem Gerät"],
+fw_gh:["Versioni su GitHub","Versions on GitHub","Versiones en GitHub","Versions sur GitHub","Versionen auf GitHub"],
+fw_ghbtn:["Installa la versione scelta","Install the selected version","Instalar la versión elegida","Installer la version choisie","Gewählte Version installieren"],
+fw_ghinfo:["Il file lo scarica il telefono (o il computer) e lo passa alla scheda: serve Internet.","Your phone (or computer) downloads the file and sends it to the board: Internet is needed.","El teléfono (o el ordenador) descarga el archivo y lo pasa a la placa: hace falta Internet.","Le téléphone (ou l'ordinateur) télécharge le fichier et l'envoie à la carte : Internet nécessaire.","Das Handy (oder der Computer) lädt die Datei und sendet sie an die Platine: Internet nötig."],
+fw_latest:["(ultima)","(latest)","(última)","(dernière)","(neueste)"],
+fw_get:["Scarico da GitHub...","Downloading from GitHub...","Descargando de GitHub...","Téléchargement depuis GitHub...","Lade von GitHub..."],
+fw_nogh:["GitHub non raggiungibile: controlla Internet","GitHub not reachable: check your Internet","GitHub no disponible: revisa Internet","GitHub inaccessible : vérifiez Internet","GitHub nicht erreichbar: Internet prüfen"],
 fw_file:["File del programma (non il file unito):","Program file (not the merged file):","Archivo del programa (no el unido):","Fichier du programme (pas le fichier fusionné) :","Programmdatei (nicht die zusammengeführte):"],
 fw_btn:["Aggiorna da file","Update from file","Actualizar desde archivo","Mettre à jour depuis un fichier","Aus Datei aktualisieren"],
 fw_ask:["Installare la nuova versione? Non spegnere la scheda.","Install the new version? Do not switch the board off.","¿Instalar la nueva versión? No apagues la placa.","Installer la nouvelle version ? Ne pas éteindre la carte.","Neue Version installieren? Platine nicht ausschalten."],
@@ -1090,20 +1100,59 @@ $("wc").onclick=async()=>{
   }
 };
 $("fwchk").onclick=async()=>{try{await post("/api/upd/check");say("fwmsg",t("fw_start"),"");setTimeout(load,3000);}catch(e){say("fwmsg",e.message,"err");}};
-$("fwgo").onclick=async()=>{
-  if(!confirm(t("fw_ask")))return;
-  try{await post("/api/upd/go");say("fwmsg",t("fw_dl"),"ok");}catch(e){say("fwmsg",e.message,"err");}
-};
-$("fwbtn").onclick=()=>{
-  const f=$("fwfile").files[0];
-  if(!f){say("fwmsg",t("fw_pick"),"err");return;}
-  if(!confirm(t("fw_ask")))return;
+const GH_WEB="https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/";
+const GH_ARC="https://api.github.com/repos/Arlucit/Arduino_sketch/contents/tetris-weather-clock/web/firmware/archivio";
+let ghNew="";
+const vnum=v=>v.split(".").reduce((n,x)=>n*1000+(+x||0),0);
+function otaSend(data){
   const x=new XMLHttpRequest();
   x.open("POST","/api/ota");
   x.upload.onprogress=e=>{if(e.lengthComputable)say("fwmsg",t("fw_send",Math.round(e.loaded*100/e.total)),"");};
   x.onload=()=>{if(x.status===200)say("fwmsg",t("fw_done"),"ok");else say("fwmsg",x.responseText||"Error","err");};
   x.onerror=()=>say("fwmsg",t("fw_lost"),"err");
-  x.send(f);
+  x.send(data);
+}
+async function ghGet(path){
+  say("fwmsg",t("fw_get"),"");
+  const r=await fetch(GH_WEB+path,{cache:"no-store"});
+  if(!r.ok)throw new Error("GitHub "+r.status);
+  const b=await r.arrayBuffer();
+  if(b.byteLength<200000||new Uint8Array(b)[0]!==0xE9)throw new Error("bin");
+  return b;
+}
+async function ghList(){
+  const list=[];
+  try{const d=await (await fetch(GH_WEB+"version.json",{cache:"no-store"})).json();ghNew=d.v;list.push({v:d.v,p:d.bin});}catch(e){}
+  // dalla 1.3.0: le versioni prima usano un'altra mappa della flash (solo via USB)
+  try{(await (await fetch(GH_ARC)).json()).forEach(f=>{const m=f.name.match(/-(\d+\.\d+\.\d+)\.bin$/);if(m&&m[1]!==ghNew&&vnum(m[1])>=vnum("1.3.0"))list.push({v:m[1],p:"firmware/archivio/"+f.name});});}catch(e){}
+  list.sort((a,b)=>vnum(b.v)-vnum(a.v));
+  const s=$("ghv");s.innerHTML="";
+  list.forEach(x=>{const o=document.createElement("option");o.value=x.p;o.textContent=x.v+(x.v===ghNew?" "+t("fw_latest"):"");o.dataset.v=x.v;s.appendChild(o);});
+  if(!list.length){const o=document.createElement("option");o.value="";o.textContent=t("fw_nogh");s.appendChild(o);}
+}
+$("ghv").onclick=()=>{if(!$("ghv").value)ghList();};
+$("ghbtn").onclick=async()=>{
+  const p=$("ghv").value;
+  if(!p){say("fwmsg",t("fw_nogh"),"err");ghList();return;}
+  if(!confirm(t("fw_ask")))return;
+  try{otaSend(await ghGet(p));}catch(e){say("fwmsg",t("fw_nogh")+" ("+e.message+")","err");}
 };
-applyLang();load();setInterval(()=>{if(!document.hidden)load();},10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
+$("fwgo").onclick=async()=>{
+  if(!confirm(t("fw_ask")))return;
+  try{
+    await ghList();
+    const o=[...$("ghv").options].find(o=>o.dataset.v===ghNew);
+    if(!o)throw new Error("GitHub");
+    otaSend(await ghGet(o.value));
+  }catch(e){
+    try{await post("/api/upd/go");say("fwmsg",t("fw_dl"),"ok");}catch(e2){say("fwmsg",e2.message,"err");}
+  }
+};
+$("fwbtn").onclick=()=>{
+  const f=$("fwfile").files[0];
+  if(!f){say("fwmsg",t("fw_pick"),"err");return;}
+  if(!confirm(t("fw_ask")))return;
+  otaSend(f);
+};
+applyLang();load().finally(ghList);setInterval(()=>{if(!document.hidden)load();},10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
 </script></body></html>

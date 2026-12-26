@@ -165,6 +165,7 @@ Old versions are in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Version | What's new |
 |---|---|
+| 1.5.5 | GitHub version list in the web page: pick and install without downloading files. OTA update from 1.3.0 |
 | 1.5.4 | Power-page times adjustable from the web and a moving wave on the power page. OTA update from 1.5.0 |
 | 1.5.3 | Over-limit alarm (page fixed for 1 minute, red flashing frame on black) and a network check against Wi-Fi lock-ups. OTA update from 1.5.0 |
 | 1.5.0 | Live power use on the panel (kW, segmented bar, kWh), 3.3/6 kW meter limits, `/ha` page with a Home Assistant package (light, style, messages, reboot) and Alexa (two Hue lamps). Updatable over OTA from 1.4.0 |

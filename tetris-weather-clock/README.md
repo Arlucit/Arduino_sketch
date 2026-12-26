@@ -194,6 +194,7 @@ Le versioni vecchie sono in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Versione | Novita |
 |---|---|
+| 1.5.5 | Elenco delle versioni GitHub nella pagina web: si sceglie e si installa senza scaricare file. Aggiornabile via OTA dalla 1.3.0 |
 | 1.5.4 | Tempi della pagina consumi regolabili dal web e onda in movimento sulla pagina consumi. Aggiornabile via OTA dalla 1.5.0 |
 | 1.5.3 | Allarme oltre il limite del contatore (pagina ferma 1 minuto, cornice rossa lampeggiante su nero) e controllo di rete contro i blocchi del Wi-Fi. Aggiornabile via OTA dalla 1.5.0 |
 | 1.5.0 | Consumi in diretta sul pannello (kW, barra a segmenti, kWh), limiti del contatore 3,3/6 kW, pagina `/ha` con pacchetto Home Assistant (luce, stile, messaggi, riavvio) e Alexa (due lampade Hue). Aggiornabile via OTA dalla 1.4.0 |
