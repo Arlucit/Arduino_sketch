@@ -134,6 +134,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
+| 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Allarme oltre il limite e tempi regolabili (in 1.7.18: lo sfondo colorato resta visibile nella parte vuota del semicerchio) |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | Consumi con semicerchio, onde e kWh del giorno (in 1.7.17: allarme oltre il limite, tempi regolabili, onda nitida) |
 | 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | Corretti i colori dell'indicatore dei consumi (in 1.7.2 il cerchio diventa semicerchio con onde e kWh del giorno) |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant, consumi, Alexa, LED RGB (nell'indicatore dei consumi i colori del gradiente erano sbagliati: corretto in 1.7.1) |

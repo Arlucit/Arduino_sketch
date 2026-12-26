@@ -134,6 +134,7 @@ Old versions are in the [`web/firmware/archivio`](web/firmware/archivio/) folder
 
 | Version | File | What's new |
 |---|---|---|
+| 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Over-limit alarm and adjustable times (1.7.18 keeps the background color visible in the empty part of the half-circle) |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | Power page with half-circle, waves and the day's kWh (1.7.17 adds the over-limit alarm, adjustable times, a sharp wave) |
 | 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | Fixed the colors of the power gauge (1.7.2 turns the circle into a half-circle with waves and the day's kWh) |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant, power use, Alexa, RGB LED (the gradient colors of the power gauge were wrong: fixed in 1.7.1) |

@@ -136,6 +136,7 @@ RGB LED（DevKitC-1 v1.0 为 GPIO48，v1.1 为 GPIO38：固件同时驱动两者
 
 | 版本 | 文件 | 更新内容 |
 |---|---|---|
+| 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | 超限报警和可调时间（1.7.18：半圆未填充部分显示背景色） |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | 用电页面改为半圆、波形和当日 kWh（1.7.17 增加超限报警、可调时间、清晰波形） |
 | 1.7.1 | [BKLightClock-1.7.1.bin](web/firmware/archivio/BKLightClock-1.7.1.bin) | 修复用电仪表的颜色（1.7.2 把圆形改为半圆，加入波形和当日 kWh） |
 | 1.7.0 | [BKLightClock-1.7.0.bin](web/firmware/archivio/BKLightClock-1.7.0.bin) | Home Assistant、用电量、Alexa、RGB LED（用电仪表的渐变颜色有误：已在 1.7.1 修复） |

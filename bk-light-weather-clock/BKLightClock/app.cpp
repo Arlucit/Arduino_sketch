@@ -30,7 +30,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.17"
+#define FW_VER "1.7.18"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -1226,14 +1226,17 @@ static void pagePower(Canvas &g) {
   uint32_t lc = pwColor(lf);
   bool inv = pwOver() && ((ms / 100) & 1);  // oltre il limite: cornice rossa e cifre bianche, sfondo sempre nero
   uint32_t dc = inv ? 0xFFFFFF : lc;
-  // semicerchio in alto: fascia di 2 pixel con gradiente verde-ambra-rosso, la parte oltre il consumo e' spenta
+  // semicerchio in alto: fascia di 2 pixel con gradiente verde-ambra-rosso, la parte oltre il consumo e' spenta (o lascia lo sfondo, se colorato)
   for (int y = 0; y < 16; y++) for (int x = 0; x < PW; x++) {
     float dx = x - 15.5f, dy = y - 15.5f;
     float r = sqrtf(dx * dx + dy * dy);
     if (r < 13.0f || r > 14.8f || dy > -0.5f) continue;
     float t = (atan2f(dy, dx) * 57.29578f + 180.0f) / 180.0f;
     uint32_t c = t < 0.6f ? lerpC(0x3CDC78, 0xFFB020, t / 0.6f) : lerpC(0xFFB020, 0xFF463C, (t - 0.6f) / 0.4f);
-    if (t > f) c = dim16(c);
+    if (t > f) {
+      if (cfg.bg && cfg.bgBr) continue;  // con uno sfondo colorato la parte oltre il consumo resta sfondo
+      c = dim16(c);
+    }
     g.put(x, y, c);
   }
   int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
