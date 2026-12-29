@@ -8,7 +8,7 @@ A Tetris-block clock with animated weather for the **B.K. Light "LED pixel board
 
 ## Install from the browser (no Arduino IDE)
 
-**[➡ Install page](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/)** — from Chrome or Edge on a computer, with the ESP32-S3 connected over USB. If you open it as a file, use `web/avvia-installer.command` (Mac) or `web/avvia-installer.bat` (Windows).
+**[➡ Install page](https://bancolab70.github.io/ESP32_sketch/bk-light-weather-clock/web/)** — from Chrome or Edge on a computer, with the ESP32-S3 connected over USB. If you open it as a file, use `web/avvia-installer.command` (Mac) or `web/avvia-installer.bat` (Windows).
 
 First close the B.K. Light app on your phone: the panel accepts only one Bluetooth connection at a time.
 
@@ -134,6 +134,7 @@ Old versions are in the [`web/firmware/archivio`](web/firmware/archivio/) folder
 
 | Version | File | What's new |
 |---|---|---|
+| 1.7.21 | [BKLightClock-1.7.21.bin](web/firmware/archivio/BKLightClock-1.7.21.bin) | GitHub version list in the web page and updates even with low memory (in 1.7.22: new bancolab70 GitHub address and an update check with a time limit) |
 | 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | Background visible in the power half-circle (1.7.21 adds the GitHub version list in the web page and updates even with little free memory) |
 | 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Over-limit alarm and adjustable times (1.7.18 keeps the background color visible in the empty part of the half-circle) |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | Power page with half-circle, waves and the day's kWh (1.7.17 adds the over-limit alarm, adjustable times, a sharp wave) |

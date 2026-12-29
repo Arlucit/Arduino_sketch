@@ -10,7 +10,7 @@
 
 ## 从浏览器安装（无需 Arduino IDE）
 
-**[➡ 安装页面](https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/)** — 在电脑上使用 Chrome 或 Edge，并通过 USB 连接 ESP32-S3。如果是把页面当作文件打开，请使用 `web/avvia-installer.command`（Mac）或 `web/avvia-installer.bat`（Windows）。
+**[➡ 安装页面](https://bancolab70.github.io/ESP32_sketch/bk-light-weather-clock/web/)** — 在电脑上使用 Chrome 或 Edge，并通过 USB 连接 ESP32-S3。如果是把页面当作文件打开，请使用 `web/avvia-installer.command`（Mac）或 `web/avvia-installer.bat`（Windows）。
 
 请先关闭手机上的 B.K. Light App：面板一次只接受一个蓝牙连接。
 
@@ -136,6 +136,7 @@ RGB LED（DevKitC-1 v1.0 为 GPIO48，v1.1 为 GPIO38：固件同时驱动两者
 
 | 版本 | 文件 | 更新内容 |
 |---|---|---|
+| 1.7.21 | [BKLightClock-1.7.21.bin](web/firmware/archivio/BKLightClock-1.7.21.bin) | 网页中列出 GitHub 版本，内存不足时也可更新（1.7.22 中：新的 bancolab70 GitHub 地址，更新检查增加超时） |
 | 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | 用电半圆内显示背景色（1.7.21：网页中可选择 GitHub 版本，内存不足时也能更新） |
 | 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | 超限报警和可调时间（1.7.18：半圆未填充部分显示背景色） |
 | 1.7.2 | [BKLightClock-1.7.2.bin](web/firmware/archivio/BKLightClock-1.7.2.bin) | 用电页面改为半圆、波形和当日 kWh（1.7.17 增加超限报警、可调时间、清晰波形） |

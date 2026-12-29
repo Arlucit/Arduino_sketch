@@ -1100,8 +1100,8 @@ $("wc").onclick=async()=>{
   }
 };
 $("fwchk").onclick=async()=>{try{await post("/api/upd/check");say("fwmsg",t("fw_start"),"");setTimeout(load,3000);}catch(e){say("fwmsg",e.message,"err");}};
-const GH_WEB="https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/";
-const GH_ARC="https://api.github.com/repos/Arlucit/Arduino_sketch/contents/tetris-weather-clock/web/firmware/archivio";
+const GH_WEB="https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/";
+const GH_ARC="https://api.github.com/repos/bancolab70/ESP32_sketch/contents/tetris-weather-clock/web/firmware/archivio";
 let ghNew="";
 const vnum=v=>v.split(".").reduce((n,x)=>n*1000+(+x||0),0);
 function otaSend(data){

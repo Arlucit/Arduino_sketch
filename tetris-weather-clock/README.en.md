@@ -4,7 +4,7 @@
 
 Tetris-block clock for **ESP32 WROOM** and a **64×32 HUB75** panel, with animated weather.
 
-**[➡ Install page](https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/)** — from Chrome or Edge on a computer, with the ESP32 connected over USB.
+**[➡ Install page](https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/)** — from Chrome or Edge on a computer, with the ESP32 connected over USB.
 
 - **Big time**: digits 28 pixels tall and 12 wide, thick-stroked (3×7 grid of 4 px blocks), made of real tetrominoes, each in a different vivid color (red, orange, yellow, green, cyan, blue, purple) with strong relief. Pieces fall one at a time, rotate and slide sideways while falling, and stack into the digit. When a digit changes, the old pieces fall off the panel.
 - **Scrolling**: the change between pages scrolls from right to left; the speed is adjustable from the web page (about 1.6 s to 0.2 s).
@@ -106,7 +106,7 @@ The `web/index.html` page installs the firmware with one click over USB (ESP Web
 
 **B. Online with GitHub Pages**
 1. In the repository: *Settings → Pages → Build and deployment → Deploy from a branch*, branch `master`, folder `/ (root)`.
-2. After a minute the page is at `https://USER.github.io/REPO/tetris-weather-clock/web/` (for this repository: https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/).
+2. After a minute the page is at `https://USER.github.io/REPO/tetris-weather-clock/web/` (for this repository: https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/).
 
 Requirements: **Chrome or Edge on a computer** (Firefox, Safari and phones do not support the browser serial port) and an internet connection (the library is downloaded from `unpkg.com`). If the port does not appear, install the CP210x or CH340 driver and try another cable; if it stays on "Connecting", hold `BOOT`. Installation erases the board memory and at first start the Wi-Fi portal appears with the language choice.
 
@@ -165,6 +165,7 @@ Old versions are in [`web/firmware/archivio`](web/firmware/archivio/).
 
 | Version | What's new |
 |---|---|
+| 1.5.6 | New GitHub address (bancolab70) for updates and an update check with a time limit, so it no longer hangs on "Checking". Install it once over USB if the board has an earlier version |
 | 1.5.5 | GitHub version list in the web page: pick and install without downloading files. OTA update from 1.3.0 |
 | 1.5.4 | Power-page times adjustable from the web and a moving wave on the power page. OTA update from 1.5.0 |
 | 1.5.3 | Over-limit alarm (page fixed for 1 minute, red flashing frame on black) and a network check against Wi-Fi lock-ups. OTA update from 1.5.0 |

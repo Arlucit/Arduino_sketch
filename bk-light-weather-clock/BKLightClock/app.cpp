@@ -30,7 +30,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.21"
+#define FW_VER "1.7.22"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -496,7 +496,7 @@ bool fetchCity(int i, const String &city, const String &cc) {
 }
 
 // ---- Aggiornamento automatico: la scheda controlla da sola se c'e' una versione nuova e la scarica ----
-#define UPD_BASE "https://arlucit.github.io/Arduino_sketch/bk-light-weather-clock/web/"
+#define UPD_BASE "https://bancolab70.github.io/ESP32_sketch/bk-light-weather-clock/web/"
 String updNew = "";  // versione disponibile ("" = nessuna)
 String updBin = "";  // percorso del file del programma, relativo a UPD_BASE
 String updState = "";
@@ -513,6 +513,8 @@ static void updCheck() {
   updState = "Controllo in corso...";
   WiFiClientSecure c;
   c.setInsecure();
+  c.setHandshakeTimeout(10);  // evita che il controllo resti appeso per sempre
+  c.setTimeout(10);
   HTTPClient h;
   h.setConnectTimeout(8000);
   h.setTimeout(8000);
@@ -537,6 +539,7 @@ static void updInstall() {
   uint8_t *buf = (uint8_t *)malloc(2048);
   WiFiClientSecure c;
   c.setInsecure();
+  c.setHandshakeTimeout(12);
   HTTPClient h;
   h.setConnectTimeout(10000);
   h.setTimeout(15000);

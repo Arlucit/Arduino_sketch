@@ -6,7 +6,7 @@
 
 适用于 **ESP32 WROOM** 和 **64×32 HUB75** 面板的俄罗斯方块时钟，带动态天气。
 
-**[➡ 安装页面](https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/)** — 在电脑上使用 Chrome 或 Edge，并通过 USB 连接 ESP32。
+**[➡ 安装页面](https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/)** — 在电脑上使用 Chrome 或 Edge，并通过 USB 连接 ESP32。
 
 - **大号时间**：数字高 28 像素、宽 12 像素，笔画粗（3×7 的 4 像素方块网格），由真实的俄罗斯方块组成，每块颜色鲜艳各不相同（红、橙、黄、绿、青、蓝、紫），立体感强。方块一个个落下，下落时旋转并左右移动，堆叠成数字。数字变化时，旧方块会掉出面板。
 - **滚动**：页面之间从右向左滚动切换；速度可在网页中调节（约 1.6 秒到 0.2 秒）。
@@ -108,7 +108,7 @@
 
 **B. 通过 GitHub Pages 在线使用**
 1. 在仓库中：*Settings → Pages → Build and deployment → Deploy from a branch*，分支 `master`，文件夹 `/ (root)`。
-2. 一分钟后页面位于 `https://用户名.github.io/仓库名/tetris-weather-clock/web/`（本仓库为 https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/）。
+2. 一分钟后页面位于 `https://用户名.github.io/仓库名/tetris-weather-clock/web/`（本仓库为 https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/）。
 
 要求：**电脑上的 Chrome 或 Edge**（Firefox、Safari 和手机不支持浏览器串口）以及互联网连接（库从 `unpkg.com` 下载）。如果端口没有出现，请安装 CP210x 或 CH340 驱动并更换数据线；如果一直停在“Connecting”，请按住 `BOOT`。安装会清除开发板的存储，首次启动时会出现带语言选择的 Wi-Fi 门户。
 
@@ -167,6 +167,7 @@ pio run -t upload
 
 | 版本 | 更新内容 |
 |---|---|
+| 1.5.6 | 更新使用新的 GitHub 地址（bancolab70），更新检查增加超时，不再卡在“检查中”。如果开发板是旧版本，需通过 USB 安装一次 |
 | 1.5.5 | 网页中列出 GitHub 版本，可直接选择安装，无需下载文件。可从 1.3.0 进行 OTA 更新 |
 | 1.5.4 | 用电页面时间可在网页调整，并在用电页面加入流动波形。可从 1.5.0 通过 OTA 更新 |
 | 1.5.3 | 超限报警（页面固定 1 分钟，黑底红色闪烁边框）和防止 Wi-Fi 卡死的网络检测。可从 1.5.0 通过 OTA 更新 |

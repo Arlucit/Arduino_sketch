@@ -67,7 +67,7 @@ extern "C" {
 
 // Fuso orario usato finche' non e' nota la citta' (Italia)
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
-#define FW_VER "1.5.5"
+#define FW_VER "1.5.6"
 #define AP_NAME "TetrisClock"
 #define HOSTNAME "tetrisclock"
 #define AP_PASS "tetrisclock"  // password dell'hotspot (minimo 8 caratteri)
@@ -453,7 +453,7 @@ bool httpsGet(const String &url, String &body) {
 }
 
 // ---- Aggiornamento automatico: la scheda controlla da sola se c'e' una versione nuova e la scarica ----
-#define UPD_BASE "https://arlucit.github.io/Arduino_sketch/tetris-weather-clock/web/"
+#define UPD_BASE "https://bancolab70.github.io/ESP32_sketch/tetris-weather-clock/web/"
 String updNew = "";  // versione disponibile ("" = nessuna)
 String updBin = "";  // percorso del file del programma, relativo a UPD_BASE
 String updState = "";
@@ -470,6 +470,8 @@ static void updCheck() {
   updState = "Controllo in corso...";
   WiFiClientSecure c;
   c.setInsecure();
+  c.setHandshakeTimeout(10);  // senza questo la stretta di mano TLS puo' restare appesa per sempre ("Controllo in corso...")
+  c.setTimeout(10);
   HTTPClient h;
   h.setConnectTimeout(8000);
   h.setTimeout(8000);
@@ -494,6 +496,7 @@ static void updInstall() {
   uint8_t *buf = (uint8_t *)malloc(2048);
   WiFiClientSecure c;
   c.setInsecure();
+  c.setHandshakeTimeout(12);
   HTTPClient h;
   h.setConnectTimeout(10000);
   h.setTimeout(15000);
