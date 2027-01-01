@@ -33,7 +33,7 @@ static const int MAXP = 32;
 
 static const char *const FONT[11][GH] = {
     {"XXXXXX", "XXXXXX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", "XXXXXX", "XXXXXX"},  // 0
-    {"..XX..", "..XX..", "XXXX..", "XXXX..", "..XX..", "..XX..", "..XX..", "..XX..", "XXXXXX", "XXXXXX"},  // 1
+    {"....XX", "....XX", "....XX", "....XX", "....XX", "....XX", "....XX", "....XX", "....XX", "....XX"},  // 1 (barra dritta)
     {"XXXXXX", "XXXXXX", "....XX", "....XX", "XXXXXX", "XXXXXX", "XX....", "XX....", "XXXXXX", "XXXXXX"},  // 2
     {"XXXXXX", "XXXXXX", "....XX", "....XX", "XXXXXX", "XXXXXX", "....XX", "....XX", "XXXXXX", "XXXXXX"},  // 3
     {"XX..XX", "XX..XX", "XX..XX", "XX..XX", "XXXXXX", "XXXXXX", "....XX", "....XX", "....XX", "....XX"},  // 4

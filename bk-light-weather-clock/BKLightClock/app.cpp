@@ -3,6 +3,9 @@
 // Scheda "ESP32 Dev Module", Partition Scheme "Huge APP". Librerie: WiFiManager, ArduinoJson.
 // Protocollo BLE da github.com/Pupariaa/Bk-Light-AppBypass (licenza MIT, (c) 2025 Puparia).
 #include <Arduino.h>
+#include <WiFiUdp.h>
+#include <esp_coexist.h>
+#include <esp_wifi.h>
 #include <WiFi.h>
 #include <esp_system.h>
 #include <WiFiUdp.h>
@@ -30,7 +33,7 @@
 #define DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
 #define AP_NAME "OrologioBK"
 #define HOSTNAME "bkclock"
-#define FW_VER "1.7.22"
+#define FW_VER "1.7.26"
 #define AP_PASS "orologiobk"
 #define WEATHER_REFRESH_MS 600000UL
 #define MAXC 6
@@ -59,6 +62,7 @@ struct Settings {
   bool clkCust = false;    // colori scelti dall'utente per gli stili alternativi
   uint32_t clkC[3] = {0xFFFFFF, 0x32D0FF, 0xFF5A5A};
   uint8_t clkStyle = 0;    // stile dell'orologio: 0 Tetris, 1..6 digitali e analogici
+  bool fcOn = true;        // false: previsioni disattivate
   uint16_t fcSecs = 8;     // secondi pagina previsioni dei 4 giorni (0 = non mostrarla)
   uint8_t speed = 6;       // caduta blocchi: 1 lenta ... 10 velocissima
   uint8_t trSpeed = 5;     // scorrimento tra pagine: 1 lento ... 10 veloce
@@ -193,6 +197,8 @@ String urlEncode(const String &s) {
 // ===================== Impostazioni =====================
 #define MAXP 4  // al massimo 4 pannelli collegati insieme
 int layCols = 1, layRows = 1;
+bool layJoin = false;       // false: ogni pannello clona la stessa schermata; true: i pannelli formano un unico schermo
+int pCols = 1, pRows = 1;   // disposizione usata per disegnare (1x1 se i pannelli sono clonati)
 void *allocBig(size_t n) {
   void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
   return p ? p : malloc(n);
@@ -249,6 +255,7 @@ void loadSettings() {
   cfg.wxSecs = prefs.getUShort("wsec", 8);
   cfg.citySecs = prefs.getUShort("csec", 8);
   cfg.fcSecs = prefs.getUShort("fsec", 8);
+  cfg.fcOn = prefs.getUChar("fco", 1) != 0;
   cfg.clkStyle = constrain((int)prefs.getUChar("cst", 0), 0, CLK_STYLES - 1);
   cfg.clkFont = constrain((int)prefs.getUChar("cfn", 0), 0, CLK_FONTS - 1);
   cfg.clkCust = prefs.getBool("ccu", false);
@@ -267,6 +274,9 @@ void loadSettings() {
   layCols = constrain((int)prefs.getUChar("cols", 1), 1, 4);
   layRows = constrain((int)prefs.getUChar("rows", 1), 1, 2);
   if (layRows > layCols || layCols * layRows > MAXP) layCols = layRows = 1;
+  layJoin = prefs.getUChar("join", 0) != 0;
+  pCols = layJoin ? layCols : 1;
+  pRows = layJoin ? layRows : 1;
   langKnown = prefs.isKey("lang");
   cfg.lang = constrain(prefs.getUChar("lang", 0), 0, LANG_N - 1);
 
@@ -344,6 +354,7 @@ void saveSettings() {
   prefs.putUShort("wsec", cfg.wxSecs);
   prefs.putUShort("csec", cfg.citySecs);
   prefs.putUShort("fsec", cfg.fcSecs);
+  prefs.putUChar("fco", cfg.fcOn ? 1 : 0);
   prefs.putUChar("cst", cfg.clkStyle);
   prefs.putUChar("cfn", cfg.clkFont);
   prefs.putBool("ccu", cfg.clkCust);
@@ -733,6 +744,12 @@ struct Panel {
   uint8_t *fb = nullptr;      // PNG pronto
   uint32_t *tile = nullptr;   // 32x32 da inviare
   volatile bool pending = false;
+  volatile bool ready = false;   // arrivato all'ultimo blocco dell'immagine
+  uint32_t pendT = 0;
+  uint16_t latH[7] = {0};        // ultimi tempi tra l'invio dell'ultimo blocco e la comparsa (conferma)
+  uint8_t latI = 0;
+  volatile uint32_t lat = 0;     // valore tipico (mediana), ms
+  volatile uint32_t shownAt = 0; // quando ha confermato l'ultima immagine
   uint8_t tileBr = 150;
   uint32_t pendSum = 0, last = 0, lastSend = 0;
   uint8_t lastB = 0;
@@ -747,7 +764,11 @@ volatile uint32_t identUntil[MAXP];
 volatile bool scanning = false;
 
 static void notifyP(Panel &p, uint8_t *d, size_t n) {
-  if (n >= 5 && d[0] == 0x05 && d[2] == 0x02) p.ack = 3;
+  if (n >= 5 && d[0] == 0x05 && d[2] == 0x02) {
+    p.ack = 3;
+    static uint32_t lg[MAXP]; int ix = (int)(&p - P);
+    if (ix >= 0 && ix < MAXP && millis() - lg[ix] > 4000) { lg[ix] = millis(); Serial.printf("Pannello %d risposta: %02X %02X %02X %02X %02X\n", ix + 1, d[0], d[1], d[2], d[3], d[4]); }
+  }
   else if (n >= 8 && d[2] == 0x05) p.ack = 2;
   else if (n >= 11) p.ack = 1;
 }
@@ -928,11 +949,16 @@ size_t makePng(uint8_t *o, const uint32_t *src, int stride, uint8_t br) {
   while (i < RAW) {
     int m = 0;
     if (i >= 3) while (m < 258 && i + m < RAW && rawAt(src, stride, br, i + m) == rawAt(src, stride, br, i + m - 3)) m++;
+    int m2 = 0;  // uguale alla riga sopra
+    if (i >= 97) while (m2 < 258 && i + m2 < RAW && rawAt(src, stride, br, i + m2) == rawAt(src, stride, br, i + m2 - 97)) m2++;
+    bool up = m2 > m;
+    if (up) m = m2;
     int adv = 1;
     if (m >= 3) {
       int k = 28; while (LB[k] > m) k--;
       w.lit(257 + k); if (LE[k]) w.bits(m - LB[k], LE[k]);
-      w.code(2, 5);  // distanza 3
+      if (up) { w.code(13, 5); w.bits(0, 5); }  // distanza 97
+      else w.code(2, 5);  // distanza 3
       adv = m;
     } else w.lit(rawAt(src, stride, br, i));
     for (int j = 0; j < adv; j++) { a = (a + rawAt(src, stride, br, i + j)) % 65521; b = (b + a) % 65521; }
@@ -952,6 +978,32 @@ size_t makePng(uint8_t *o, const uint32_t *src, int stride, uint8_t br) {
   n += chunk(o + n, "IEND", ihdr, 0);
   return n;
 }
+static void latAdd(Panel &p, uint32_t ms) {
+  p.latH[p.latI++ % 7] = (uint16_t)min<uint32_t>(ms, 2000);
+  uint16_t v[7]; int n = min<int>(p.latI, 7);
+  if (p.latI > 200) p.latI -= 98;  // multiplo di 7: resta la posizione
+  memcpy(v, p.latH, sizeof(v));
+  std::sort(v, v + n);
+  p.lat = v[n / 2];
+}
+// Con piu' pannelli: aspetta che anche gli altri siano arrivati all'ultimo blocco (al massimo 1 s),
+// poi chi e' piu' svelto a mostrare l'immagine parte dopo, della differenza misurata
+static void waitOthers(Panel &p) {
+  p.ready = true;
+  uint32_t t0 = millis();
+  while (p.pending && millis() - t0 < 1000) {
+    bool all = true;
+    for (int k = 0; k < nPan; k++) if (P[k].pending && !P[k].ready) all = false;
+    if (all) {
+      uint32_t mx = p.lat;
+      for (int k = 0; k < nPan; k++) if (P[k].pending && P[k].lat > mx) mx = P[k].lat;
+      if (mx > p.lat) delay(min<uint32_t>(mx - p.lat, 600));
+      break;
+    }
+    delay(1);
+  }
+}
+
 bool sendFrame(Panel &p, const uint32_t *src, int stride, uint8_t br) {
   if (!p.wr || !p.client->isConnected()) return false;
   uint8_t *fbuf = p.fb;
@@ -962,9 +1014,13 @@ bool sendFrame(Panel &p, const uint32_t *src, int stride, uint8_t br) {
   memcpy(fbuf, h, 15);
   size_t step = p.client->getMTU() > 23 ? p.client->getMTU() - 3 : 20;
   p.ack = 0;
-  for (size_t i = 0; i < total && p.client->isConnected(); i += step)
+  uint32_t tLast = millis();
+  for (size_t i = 0; i < total && p.client->isConnected(); i += step) {
+    if (i + step >= total) { waitOthers(p); tLast = millis(); }  // l'ultimo blocco fa comparire l'immagine: parte insieme su tutti i pannelli
     p.wr->writeValue(fbuf + i, min(step, total - i), true);
+  }
   bool okAck = waitAck(p, 3, 5000);
+  if (okAck && nPan > 1) { p.shownAt = millis(); latAdd(p, p.shownAt - tLast); }
   if (!okAck) Serial.println("Pannello: nessuna conferma, mi ricollego");
   if (!okAck) { p.client->disconnect(); p.wr = nullptr; return false; }
   return true;
@@ -1005,9 +1061,15 @@ static void panelTask(void *arg) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     if (!p->pending) continue;
     bool ok = false;
+    uint32_t t0 = millis();
     if (p->wr && p->client && p->client->isConnected()) ok = sendFrame(*p, p->tile, 32, p->tileBr);
+    { static uint32_t lastLog[MAXP]; int ix = (int)(p - P); if (ix >= 0 && ix < MAXP && millis() - lastLog[ix] > 4000) { lastLog[ix] = millis(); Serial.printf("Pannello %d: invio %s in %u ms (MTU %d)\n", ix + 1, ok ? "ok" : "FALLITO", (unsigned)(millis() - t0), p->client ? (int)p->client->getMTU() : 0); } }
     if (ok) { p->last = p->pendSum; p->lastB = p->tileBr; p->lastWr = p->wr; p->lastSend = millis(); }
     p->pending = false;
+    if (ok && nPan == 2 && !P[0].pending && !P[1].pending) {
+      static uint32_t lg = 0;
+      if (millis() - lg > 2000) { lg = millis(); Serial.printf("Sincronia: scarto %d ms (tempi %u / %u ms)\n", (int)(P[0].shownAt - P[1].shownAt), (unsigned)P[0].lat, (unsigned)P[1].lat); }
+    }
   }
 }
 
@@ -1060,6 +1122,7 @@ static uint32_t fnv(const uint32_t *p, int n) {
   return h;
 }
 
+static bool pwOver();
 // Invia lo schermo solo se e' cambiato rispetto all'ultimo fotogramma confermato
 void flip() {
   liveCapture();
@@ -1074,22 +1137,32 @@ void flip() {
     return;
   }
   static uint32_t lastRun = 0;
-  if (!big.px || millis() - lastRun < 30) return;
+  if (otaActive) return;
+  // icone e onde animate: un fotogramma ogni 0,6 s basta, il resto del tempo la radio e' del Wi-Fi.
+  // Ora (pezzi che cadono, puntini), passaggi di pagina, messaggi e consumi oltre il limite restano veloci
+  bool calm = !tr.on && (cur.t == PG_WX || cur.t == PG_CITY || cur.t == PG_FC || (cur.t == PG_POWER && !pwOver()));
+  if (!big.px || millis() - lastRun < (calm ? (cur.t == PG_POWER ? 400u : 600u) : 30u)) return;
   lastRun = millis();
+  // nuovo giro solo quando tutti hanno finito: partono dalla stessa immagine (chi si e' bloccato non ferma gli altri)
+  for (int i = 0; i < nPan; i++) if (P[i].pending && panOk(i) && millis() - P[i].pendT < 1500) return;
+  bool go[MAXP] = {false};
   for (int i = 0; i < nPan; i++) {
     Panel &p = P[i];
     if (!panOk(i)) { p.lastWr = nullptr; continue; }
     if (p.pending || !p.tile || !p.fb) continue;
-    int tx = i % layCols, ty = i / layCols;
+    int tx = layJoin ? i % pCols : 0, ty = layJoin ? i / pCols : 0;  // clonati: tutti copiano la stessa schermata
     for (int y = 0; y < 32; y++) memcpy(p.tile + y * 32, big.px + (ty * 32 + y) * vw + tx * 32, 32 * 4);
     if (identUntil[i] && (int32_t)(identUntil[i] - millis()) > 0) drawIdent(p.tile, i);
     uint32_t sum = fnv(p.tile, 1024);
-    if (p.wr == p.lastWr && curBright == p.lastB && sum == p.last && millis() - p.lastSend < 3000) continue;
+    if (p.wr == p.lastWr && curBright == p.lastB && sum == p.last && millis() - p.lastSend < 8000) continue;
     p.tileBr = curBright;
     p.pendSum = sum;
+    p.pendT = millis();
+    p.ready = false;
     p.pending = true;
-    xTaskNotifyGive(p.task);
+    go[i] = true;
   }
+  for (int i = 0; i < nPan; i++) if (go[i]) xTaskNotifyGive(P[i].task);  // tutti segnati prima di partire
 }
 
 // ===================== Luminosita' =====================
@@ -1110,7 +1183,7 @@ void updateBrightness() {
 void showScroll(const String &s, uint32_t col) {
   if (!panelOk()) return;
   uint32_t t0 = millis();
-  const int K = layRows;
+  const int K = pRows;
   int total = vw + msgWidth(s.c_str(), 1) * K;
   for (int x = 0; x < total && panelOk(); x = (millis() - t0) * 30 * K / 1000) {
     if (nPan > 1) pageMsgBig(big, s.c_str(), col, 1, x, K);
@@ -1135,7 +1208,7 @@ uint32_t msgDurationMs(int i) {
       xSemaphoreGive(mtx);
       return ms;
     }
-    wpx = (msgs[i].iw ? msgs[i].iw : msgWidth(msgs[i].disp.c_str(), msgs[i].size)) * layRows;
+    wpx = (msgs[i].iw ? msgs[i].iw : msgWidth(msgs[i].disp.c_str(), msgs[i].size)) * pRows;
   }
   xSemaphoreGive(mtx);
   return wpx ? (uint32_t)(vw + wpx) * 1000u / msgPps() + 400 : 0;
@@ -1165,6 +1238,8 @@ volatile float pwW = 0, pwKwh = 0;       // potenza istantanea (W) e energia di 
 volatile uint32_t pwMs = 0;              // quando e' arrivato l'ultimo dato
 volatile bool panelOff = false;          // spento da Home Assistant
 #define PW_EURO_KWH 0.28f
+static volatile uint32_t haIp = 0;        // indirizzo di Home Assistant (chi manda i consumi)
+static volatile uint32_t pwGapAt = 0;     // ultima volta che i consumi sono arrivati in ritardo
 static bool pwFresh() { return pwMs != 0 && millis() - pwMs < 30000UL; }
 
 static bool easterMonday(int y, int m, int d) {  // lunedi' dell'Angelo (calcolo di Meeus)
@@ -1215,6 +1290,15 @@ static const uint8_t DIG57[10][7] = {  // cifre 5x7, un byte per riga (bit 4 = c
 static void dig57(Canvas &g, int d, int x, int y, uint32_t c) {
   for (int r = 0; r < 7; r++) for (int k = 0; k < 5; k++) if (DIG57[d][r] & (1 << (4 - k))) g.put(x + k, y + r, c);
 }
+static float ampS = 1.0f;
+static bool pwInv(uint32_t ms) { return pwOver() && ((ms / 100) & 1); }
+static void pageWave(Canvas &g, int xo, uint32_t lc) {  // onda in movimento; xo = posizione del pannello nella striscia
+  const int cy = 26;
+  float ph = nPan > 1 ? millis() / 250.0f : sentFrames * 0.8f;
+  for (int x = 0; x < PW; x += 2) { g.put(x, cy - 3, 0x784614); g.put(x, cy + 3, 0x784614); }
+  for (int x = 0; x < PW; x++) g.put(x, cy, 0x464646);
+  for (int x = 0; x < PW; x++) g.put(x, (int)lroundf(cy - ampS * sinf(6.2831853f * (x + xo - floorf(ph)) / 16.0f)), lc);
+}
 static void pagePower(Canvas &g) {
   g.clear();
   uint32_t ms = millis();
@@ -1222,7 +1306,7 @@ static void pagePower(Canvas &g) {
   float lf = kw / lim;
   float f = lf < 0 ? 0 : (lf > 1 ? 1 : lf);
   uint32_t lc = pwColor(lf);
-  bool inv = pwOver() && ((ms / 100) & 1);  // oltre il limite: cornice rossa e cifre bianche, sfondo sempre nero
+  bool inv = pwInv(ms);  // oltre il limite: cornice rossa e cifre bianche, sfondo sempre nero
   uint32_t dc = inv ? 0xFFFFFF : lc;
   // semicerchio in alto: fascia di 2 pixel con gradiente verde-ambra-rosso, la parte oltre il consumo e' spenta (o lascia lo sfondo, se colorato)
   for (int y = 0; y < 16; y++) for (int x = 0; x < PW; x++) {
@@ -1266,14 +1350,9 @@ static void pagePower(Canvas &g) {
   } else {
     text(g, "kW", 13, 15, 0x8C8C8C);
   }
-  // onda in movimento, nitida a pixel interi: righe tratteggiate dell'ampiezza, riga centrale grigia e sinusoide
-  const int cy = 26;
-  float ph = nPan > 1 ? ms / 250.0f : sentFrames * 0.8f;  // un solo pannello: passo fisso per fotogramma inviato
-  static float ampS = 1.0f;
+  // onda in movimento, nitida a pixel interi
   ampS += ((1.0f + 2.0f * f) - ampS) * 0.08f;
-  for (int x = 0; x < PW; x += 2) { g.put(x, cy - 3, 0x784614); g.put(x, cy + 3, 0x784614); }
-  for (int x = 0; x < PW; x++) g.put(x, cy, 0x464646);
-  for (int x = 0; x < PW; x++) g.put(x, (int)lroundf(cy - ampS * sinf(6.2831853f * (x - floorf(ph)) / 16.0f)), lc);
+  pageWave(g, 0, lc);
   if (inv) for (int k = 0; k < PW; k++) { g.put(k, 0, 0xFF0000); g.put(k, PH - 1, 0xFF0000); g.put(0, k, 0xFF0000); g.put(PW - 1, k, 0xFF0000); }
 }
 
@@ -1286,7 +1365,7 @@ void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct
       pagePower(g);
       break;
     case PG_TIME:
-      paintTime(g, ((now / 500) & 1) == 0, tmv);
+      paintTime(g, ((now / (nPan > 1 ? 1000 : 500)) & 1) == 0, tmv);
       break;
     case PG_WX:
       if (getWx(p.i, w)) pageWeather(g, viewOf(w), now);
@@ -1311,7 +1390,7 @@ void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct
         gmtime_r(&l, &tt);
         int h = tt.tm_hour;
         if (cfg.h12) { h %= 12; if (h == 0) h = 12; }
-        pageCity(g, viewOf(w), h, tt.tm_min, ((now / 500) & 1) == 0, now);
+        pageCity(g, viewOf(w), h, tt.tm_min, ((now / (nPan > 1 ? 1000 : 500)) & 1) == 0, now);
       } else g.clear();
       break;
     case PG_MSG: {
@@ -1338,9 +1417,294 @@ void paintPage(Canvas &g, const Page &p, uint32_t now, uint32_t el, const struct
 // ---------- Piu' pannelli: schermo grande ----------
 static Canvas cvT;  // pagina 32x32 di appoggio
 static int dashOff = 0;
+
+// ---------- Pagine per piu' pannelli uniti in fila: stesso disegno dell'orologio HUB75 (64x32), centrato ----------
+struct Gx {  // piccolo disegnatore su schermo grande, con spostamento orizzontale
+  BigCv &g;
+  int ox;
+  void put(int x, int y, uint32_t c) { g.put(x + ox, y, c); }
+  void rect(int x, int y, int w, int h, uint32_t c) { g.rect(x + ox, y, w, h, c); }
+  void line(int x0, int y0, int x1, int y1, uint32_t c) {
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy;
+    for (;;) {
+      put(x0, y0, c);
+      if (x0 == x1 && y0 == y1) break;
+      int e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; }
+      if (e2 <= dx) { e += dx; y0 += sy; }
+    }
+  }
+  void circle(int cx, int cy, int r, uint32_t c) {
+    for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) if (i * i + j * j <= r * r + r / 2) put(cx + i, cy + j, c);
+  }
+  void tri(int x0, int y0, int x1, int y1, int x2, int y2, uint32_t c) {
+    int mnx = min(x0, min(x1, x2)), mxx = max(x0, max(x1, x2)), mny = min(y0, min(y1, y2)), mxy = max(y0, max(y1, y2));
+    auto ed = [](int ax, int ay, int bx, int by, int px, int py) { return (bx - ax) * (py - ay) - (by - ay) * (px - ax); };
+    for (int y = mny; y <= mxy; y++) for (int x = mnx; x <= mxx; x++) {
+      int a = ed(x0, y0, x1, y1, x, y), b = ed(x1, y1, x2, y2, x, y), d = ed(x2, y2, x0, y0, x, y);
+      if ((a >= 0 && b >= 0 && d >= 0) || (a <= 0 && b <= 0 && d <= 0)) put(x, y, c);
+    }
+  }
+};
+static inline uint32_t RGBc(int r, int g, int b) { return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b; }
+static const int WCX = 11, WCY = 20;  // centro dell'icona (x 0..22, y 9..31)
+static void wCloud(Gx &g, int x, int y, uint32_t col) {
+  g.circle(x - 5, y + 1, 4, col);
+  g.circle(x + 1, y - 2, 5, col);
+  g.circle(x + 6, y + 1, 3, col);
+  g.rect(x - 5, y + 1, 12, 4, col);
+}
+static void wSun(Gx &g, int cx, int cy, int r, float r1, float r2, uint32_t t) {
+  float base = t / 1800.0f;
+  for (int i = 0; i < 8; i++) {
+    float a = base + i * 0.7853982f;
+    g.line(cx + lroundf(cosf(a) * r1), cy + lroundf(sinf(a) * r1), cx + lroundf(cosf(a) * r2), cy + lroundf(sinf(a) * r2), 0xFFA000);
+  }
+  g.circle(cx, cy, r, 0xFFD200);
+}
+static void wMoon(Gx &g, int cx, int cy, int r) {
+  g.circle(cx, cy, r, 0xEBEBBE);
+  g.circle(cx + r / 2 + 1, cy - r / 3, r - 1, 0);
+}
+static void wStars(Gx &g, uint32_t t) {
+  const int sx[3] = {WCX + 7, WCX - 8, WCX + 8}, sy[3] = {WCY - 8, WCY + 6, WCY + 7};
+  for (int i = 0; i < 3; i++) {
+    float k = 0.5f + 0.5f * sinf(t / 300.0f + i * 2.1f);
+    int v = 70 + (int)(185 * k);
+    uint32_t c = RGBc(v, v, (int)(v * 0.8f));
+    g.put(sx[i], sy[i], c);
+    if (k > 0.75f) { g.put(sx[i] - 1, sy[i], c); g.put(sx[i] + 1, sy[i], c); g.put(sx[i], sy[i] - 1, c); g.put(sx[i], sy[i] + 1, c); }
+  }
+}
+static void wRain(Gx &g, int n, uint32_t t, uint32_t col) {
+  int sp = 16 / (n - 1);
+  for (int i = 0; i < n; i++) {
+    int x = WCX - 8 + i * sp, y = WCY + 2 + ((t / 55 + i * 5) % 10);
+    g.rect(x, y, 1, 2, col);
+    g.put(x, y - 1, RGBc(30, 70, 140));
+  }
+}
+static void wSnow(Gx &g, uint32_t t) {
+  for (int i = 0; i < 5; i++) g.rect(WCX - 8 + i * 4 + lroundf(sinf(t / 400.0f + i) * 1.5f), WCY + 2 + ((t / 110 + i * 5) % 10), 2, 2, RGBc(230, 240, 255));
+}
+static void wScene(Gx &g, int code, bool isDay, uint32_t t) {
+  int drift = lroundf(sinf(t / 1500.0f) * 2);
+  switch (sceneOf(code)) {
+    case S_CLEAR:
+      if (isDay) wSun(g, WCX, WCY, 5, 7.5f, 10.5f, t);
+      else { wMoon(g, WCX, WCY, 8); wStars(g, t); }
+      break;
+    case S_PARTLY:
+      if (isDay) wSun(g, WCX - 3, WCY - 5, 4, 5.5f, 8.0f, t);
+      else { wMoon(g, WCX - 3, WCY - 5, 6); wStars(g, t); }
+      wCloud(g, WCX + 2 + drift, WCY + 3, RGBc(205, 210, 220));
+      break;
+    case S_CLOUDY:
+      wCloud(g, WCX - 3 - drift, WCY - 4, RGBc(120, 130, 145));
+      wCloud(g, WCX + 2 + drift, WCY + 2, RGBc(200, 205, 215));
+      break;
+    case S_FOG:
+      for (int i = 0; i < 4; i++) {
+        int y = WCY - 8 + i * 5, x = WCX - 7 + lroundf(sinf(t / 900.0f + i * 1.3f) * 3);
+        g.rect(x, y, 14, 1, RGBc(150, 160, 170));
+        g.rect(x + 4, y + 2, 8, 1, RGBc(85, 92, 100));
+      }
+      break;
+    case S_DRIZZLE:
+      wCloud(g, WCX + drift, WCY - 5, RGBc(150, 160, 175));
+      wRain(g, 3, t, RGBc(90, 170, 255));
+      break;
+    case S_RAIN:
+      wCloud(g, WCX + drift, WCY - 5, RGBc(105, 115, 135));
+      wRain(g, 5, t, RGBc(60, 140, 255));
+      break;
+    case S_SNOW:
+      wCloud(g, WCX + drift, WCY - 5, RGBc(170, 180, 195));
+      wSnow(g, t);
+      break;
+    case S_STORM: {
+      bool flash = ((t / 120) % 10) < 2;
+      wCloud(g, WCX + drift, WCY - 5, flash ? RGBc(170, 175, 190) : RGBc(80, 85, 100));
+      wRain(g, 3, t, RGBc(60, 140, 255));
+      if (flash) {
+        g.tri(WCX + 2, WCY - 1, WCX - 3, WCY + 6, WCX + 1, WCY + 6, 0xFFE600);
+        g.tri(WCX + 1, WCY + 4, WCX + 5, WCY + 4, WCX - 1, WCY + 11, 0xFFE600);
+      }
+      break;
+    }
+  }
+}
+// glifo 5x7: cifre, C, F, %
+static void g57(Gx &g, char ch, int x, int y, uint32_t c) {
+  static const uint8_t CC[7] = {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, FF[7] = {0x1F,0x10,0x1E,0x10,0x10,0x10,0x10}, PC[7] = {0x18,0x19,0x02,0x04,0x08,0x13,0x03};
+  const uint8_t *gl = ch >= '0' && ch <= '9' ? DIG57[ch - '0'] : ch == 'C' ? CC : ch == 'F' ? FF : ch == '%' ? PC : nullptr;
+  if (!gl) return;
+  for (int r = 0; r < 7; r++) for (int k = 0; k < 5; k++) if (gl[r] & (1 << (4 - k))) g.put(x + k, y + r, c);
+}
+static int wValue(Gx &g, const char *s, int x, int y, uint32_t c, char unit, bool degree) {
+  for (; *s; s++, x += 6) { if (*s == '-') g.rect(x + 1, y + 3, 3, 1, c); else g57(g, *s, x, y, c); }
+  if (degree) { g.rect(x, y, 3, 1, c); g.rect(x, y + 2, 3, 1, c); g.put(x, y + 1, c); g.put(x + 2, y + 1, c); x += 4; }
+  if (unit) { g57(g, unit, x, y, c); x += 6; }
+  return x;
+}
+// temperatura e umidita' con le cifre a blocchi dell'ora (6x10, tratto 2); da x=37, staccate dalle icone
+static int wBoldW(const char *s) { int w = 0; for (; *s; s++) w += *s == '-' ? 4 : *s == '1' ? 4 : 8; return w; }
+static void wBold(Gx &g, const char *s, int y, uint32_t c, char unit) {
+  static const char *const UC[10] = {"XXXXXX", "XXXXXX", "XX....", "XX....", "XX....", "XX....", "XX....", "XX....", "XXXXXX", "XXXXXX"};
+  static const char *const UF[10] = {"XXXXXX", "XXXXXX", "XX....", "XX....", "XXXXX.", "XXXXX.", "XX....", "XX....", "XX....", "XX...."};
+  static const char *const UP[10] = {"XXX...XX", "XXX...XX", "XXX..XX.", "....XX..", "....XX..", "..XX....", "..XX....", ".XX..XXX", "XX...XXX", "XX...XXX"};
+  auto draw = [&](const char *const *m, int x, int x0) { for (int r = 0; r < 10; r++) for (int k = x0; m[r][k]; k++) if (m[r][k] == 'X') g.put(x + k - x0, y + r, c); };
+  int w = wBoldW(s) + (unit == '%' ? 8 : 10);  // cifre (con spazio) + unita' (gradi 3 + spazio 1 + lettera 6)
+  bool letter = true;
+  if (w > 30) { letter = false; w -= 7; }  // es. 104 gradi F: resta solo il simbolo dei gradi
+  int x = min(37, 64 - w);
+  for (; *s; s++) {
+    if (*s == '-') { g.rect(x, y + 4, 3, 2, c); x += 4; }
+    else if (*s == '1') { draw(tet::FONT[1], x, 4); x += 4; }
+    else { draw(tet::FONT[*s - '0'], x, 0); x += 8; }
+  }
+  if (unit == '%') { draw(UP, x, 0); return; }
+  g.rect(x, y, 3, 1, c); g.rect(x, y + 2, 3, 1, c); g.put(x, y + 1, c); g.put(x + 2, y + 1, c);
+  if (letter) draw(unit == 'F' ? UF : UC, x + 4, 0);
+}
+// testo 5x7 (lettere e cifre), passo 6 punti
+static const uint8_t LET57[26][7] = {
+  {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E},
+  {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, {0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
+  {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, {0x10,0x10,0x10,0x10,0x10,0x10,0x1F},
+  {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, {0x11,0x11,0x19,0x15,0x13,0x11,0x11}, {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
+  {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, {0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
+  {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}, {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11},
+  {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}, {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}};
+static void text57(Gx &g, const char *s, int x, int y, uint32_t c, bool low = false) {
+  for (; *s; s++, x += 6) {
+    if (x < -5 || x >= 64) continue;
+    static const uint8_t KL[7] = {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, HL[7] = {0x10,0x10,0x16,0x19,0x11,0x11,0x11};  // k e h minuscole (unita')
+    char ch = *s >= 'a' && *s <= 'z' ? *s - 32 : *s;
+    const uint8_t *gl = low && *s == 'k' ? KL : low && *s == 'h' ? HL : ch >= 'A' && ch <= 'Z' ? LET57[ch - 'A'] : ch >= '0' && ch <= '9' ? DIG57[ch - '0'] : nullptr;
+    if (gl) { for (int r = 0; r < 7; r++) for (int k = 0; k < 5; k++) if ((gl[r] & (1 << (4 - k))) && x + k >= 0 && x + k < 64) g.put(x + k, y + r, c); }
+    else if (ch == '-') g.rect(x + 1, y + 3, 3, 1, c);
+    else if (ch == '\'') g.rect(x + 2, y, 1, 2, c);
+    else if (ch == '.') g.rect(x + 1, y + 5, 2, 2, c);
+  }
+}
+// meteo di una citta': icona a sinistra, termometro e goccia al centro, valori a destra; ox centra la pagina sulla striscia
+static void weather64(BigCv &bg, const View &w, int ox, uint32_t t) {
+  Gx g{bg, ox};
+  wScene(g, w.code, w.day, t);
+  // nome citta' in alto, centrato (scorre avanti e indietro se e' piu' largo di 64 pixel)
+  int wpx = (int)strlen(w.name) * 6 - 1, x = (64 - wpx) / 2;
+  if (wpx > 62) {
+    int steps = wpx - 62, pause = 20, cyc = 2 * (steps + pause), i = (int)((t / 50) % cyc), off;
+    if (i < pause) off = 0; else if (i < pause + steps) off = i - pause; else if (i < 2 * pause + steps) off = steps; else off = steps - (i - (2 * pause + steps));
+    x = 1 - off;
+  }
+  text57(g, w.name, x, 0, 0xEBF0FF);
+  uint32_t tc = tempColor(w.tempC);
+  g.rect(26, 9, 3, 1, 0x787887); g.rect(26, 15, 3, 1, 0x787887); g.rect(26, 9, 1, 7, 0x787887); g.rect(28, 9, 1, 7, 0x787887);  // termometro
+  int lv = constrain((int)lroundf((w.tempC + 10.0f) * 4.0f / 50.0f) + 1, 1, 5);
+  g.rect(27, 15 - lv, 1, lv, tc);
+  g.circle(27, 17, 2, tc);
+  if ((t / 250) % 2) g.put(27, 15 - lv, 0xFFFFFF);
+  char b[12];
+  snprintf(b, sizeof(b), "%d", w.shown);
+  wBold(g, b, 9, tc, cfg.fahrenheit ? 'F' : 'C');
+  int hum = constrain(w.hum, 0, 99);
+  uint32_t hc = humColor(hum);
+  int yb = sinf(t / 380.0f) > 0 ? 27 : 26;  // goccia che ondeggia
+  g.tri(27, yb - 4, 24, yb, 30, yb, hc);
+  g.circle(27, yb + 1, 3, hc);
+  if (sinf(t / 260.0f) > 0) { g.put(25, yb + 1, 0xFFFFFF); g.put(25, yb + 2, 0xFFFFFF); }
+  snprintf(b, sizeof(b), "%d", hum);
+  wBold(g, b, 21, hc, '%');
+}
+// consumi su due o piu' pannelli in fila: stessa pagina dell'HUB75 64x32 (kW grandi, barra a segmenti, kWh di oggi, limite, onda)
+static void power64(BigCv &bg, int ox) {
+  Gx g{bg, ox};
+  uint32_t ms = millis();
+  float kw = pwW / 1000.0f, lim = curLimitKw();
+  float lf = lim > 0 ? kw / lim : 0, f = lf < 0 ? 0 : lf > 1 ? 1 : lf;
+  bool inv = pwOver() && ((ms / 500) & 1);  // oltre il limite: cornice rossa e cifre bianche/colorate alternate
+  g.rect(0, 0, 64, 32, pwOver() ? 0x010101 : 0);  // in allarme lo sfondo e' sempre nero, anche se ne e' stato scelto uno colorato
+  uint32_t lc = inv ? 0xFFFFFF : pwColor(lf), grey = inv ? 0xFFFFFF : 0x8C8C8C;
+  int v = (int)(kw * 100.0f + 0.5f); if (v > 999) v = 999; if (v < 0) v = 0;
+  auto big = [&](int d, int x) { for (int r = 0; r < 7; r++) for (int k = 0; k < 5; k++) if (DIG57[d][r] & (1 << (4 - k))) g.rect(x + k * 2, 2 + r * 2, 2, 2, lc); };
+  big(v / 100, 1);
+  g.rect(12, 14, 2, 2, lc);
+  big((v / 10) % 10, 16);
+  big(v % 10, 28);
+  text57(g, "kWh", 44, 2, grey, true);
+  char b[12];
+  snprintf(b, sizeof(b), pwKwh < 100 ? "%.1f" : "%.0f", (float)pwKwh);
+  text57(g, b, 40, 11, inv ? 0xFFFFFF : 0x00CDFF);
+  const int N = 30, lit = (int)(f * N + 0.5f);
+  for (int i = 0; i < N; i++) {
+    float t = (float)i / (N - 1);
+    uint32_t c = t < 0.6f ? lerpC(0x3CDC78, 0xFFB020, t / 0.6f) : lerpC(0xFFB020, 0xFF463C, (t - 0.6f) / 0.4f);
+    if (i >= lit) c = dim16(c);
+    if (inv) c = i >= lit ? 0x010101 : 0xFFFFFF;
+    g.rect(2 + i * 2, 19, 2, 5, c);
+  }
+  snprintf(b, sizeof(b), "%.1fkW", lim);
+  text57(g, b, 62 - 6 * (int)strlen(b) + 1, 25, grey, true);
+  ampS += ((1.0f + 2.0f * f) - ampS) * 0.3f;
+  float ph = floorf(ms / 200.0f);
+  for (int x = 2; x <= 30; x++) {
+    if ((x & 1) == 0) { uint32_t dash = inv ? 0xFF0000 : 0x784614; g.put(x, 25, dash); g.put(x, 31, dash); }
+    g.put(x, 28, 0x464646);
+  }
+  for (int x = 2; x <= 30; x++) g.put(x, (int)lroundf(28 - ampS * sinf(6.2831853f * (x - ph) / 12.0f)), lc);
+  if (inv) { bg.rect(0, 0, bg.w, 1, 0xFF0000); bg.rect(0, bg.h - 1, bg.w, 1, 0xFF0000); bg.rect(0, 0, 1, bg.h, 0xFF0000); bg.rect(bg.w - 1, 0, 1, bg.h, 0xFF0000); }
+}
+// ora grande sui due pannelli (HH:MM): i pezzi del motore Tetris a grandezza doppia (cifre 12x20, tratto 4, spazi 2)
+static void bigTime(BigCv &bg, uint32_t now) {
+  static const int XS[4] = {1, 8, 18, 25};  // in celle da 2 punti: 2, 16, 36, 50
+  Gx g{bg, (vw - 64) / 2};
+  engine.render(tickNow, XS, [&](int x, int y, int k) { g.rect(x * 2, (y - tet::GLYPH_Y) * 2 + 6, 2, 2, PIECE_RGB[k]); });
+  if (((now / 1000) & 1) == 0) { g.rect(30, 10, 4, 4, 0xFFFFFF); g.rect(30, 18, 4, 4, 0xFFFFFF); }
+}
+// numero in grassetto alto 7 punti (le cifre a blocchi dell'ora, accorciate), centrato in una colonna da 16
+static void fcNum(Gx &g, int v, int cx, int y, uint32_t c) {
+  static const uint8_t ROW[7] = {0, 2, 3, 4, 6, 7, 9};
+  char b[8];
+  snprintf(b, sizeof(b), "%d", v);
+  int w = -1;
+  for (const char *s = b; *s; s++) w += (*s == '-' ? 3 : *s == '1' ? 2 : 6) + 1;
+  if (w > 15) {  // es. -28 o 104: non ci sta in grassetto, cifre sottili
+    textT(g, 64, b, cx + (16 - textW(b)) / 2, y + 1, c);
+    return;
+  }
+  int x = cx + (16 - w) / 2;
+  for (const char *s = b; *s; s++) {
+    if (*s == '-') { g.rect(x, y + 3, 3, 1, c); x += 4; continue; }
+    int cw = *s == '1' ? 2 : 6, x0 = *s == '1' ? 4 : 0;
+    for (int r = 0; r < 7; r++) for (int k = 0; k < cw; k++) if (tet::FONT[*s - '0'][ROW[r]][k + x0] == 'X') g.put(x + k, y + r, c);
+    x += cw + 1;
+  }
+}
+// previsioni: i 4 giorni in colonne da 16 pixel, centrate; massima e minima in grassetto
+static void forecastRow(BigCv &bg, const Weather &w, uint32_t now) {
+  int x0 = (vw - 64) / 2;
+  int lg = constrain((int)cfg.lang, 0, LANG_N - 1);
+  Gx g{bg, x0};
+  for (int k = 0; k < 4; k++) {
+    int cx = k * 16;
+    bool we = w.fcWd[k] == 0 || w.fcWd[k] == 6;
+    textT(g, 64, DAYN[lg][w.fcWd[k] % 7], cx + 2, 0, we ? 0xFFB050 : 0xEBF0FF);
+    cvT.clear();
+    fcIcon(cvT, w.fcCode[k], 2, 2, now);
+    for (int y = 0; y < 10; y++) for (int x = 0; x < 12; x++) if (cvT.px[y][x]) g.put(cx + 2 + x, 6 + y, cvT.px[y][x]);
+    int mx = cfg.fahrenheit ? (int)lroundf(w.fcMax[k] * 9.0f / 5.0f + 32.0f) : w.fcMax[k];
+    int mn = cfg.fahrenheit ? (int)lroundf(w.fcMin[k] * 9.0f / 5.0f + 32.0f) : w.fcMin[k];
+    if (k > 0) for (int y = 1; y < 32; y += 2) g.put(cx - 1, y, 0x1E2028);
+    fcNum(g, mx, cx, 17, tempColor(w.fcMax[k]));
+    fcNum(g, mn, cx, 25, 0x5A96FF);
+  }
+}
+
 void paintBigPage(BigCv &g, const Page &p, uint32_t now, uint32_t el, const struct tm &tmv) {
   g.clear();
-  const int K = layRows;
+  const int K = pRows;
   if (p.t == PG_MSG) {
     MsgCfg m;
     xSemaphoreTake(mtx, portMAX_DELAY);
@@ -1358,24 +1722,26 @@ void paintBigPage(BigCv &g, const Page &p, uint32_t now, uint32_t el, const stru
     if (ok) pageMsgBig(g, m.disp.c_str(), m.rgb, m.size, (int)(el * msgPps() / 1000u), K);
     return;
   }
-  if (layCols == layRows) {  // 2x2: la pagina intera, ingrandita
+  if (pCols == pRows) {  // 1x1 (clonati) o 2x2: la pagina intera, ingrandita
     paintPage(cvT, p, now, el, tmv);
     blitScaled(g, cvT, 0, 0, K);
     return;
   }
-  // in fila: un riquadro per pagina (ora, poi le citta' a rotazione)
-  paintPage(cvT, Page{PG_TIME, 0}, now, el, tmv);
-  blitScaled(g, cvT, 0, 0, 1);
-  int idx[MAXC], nOk = 0;
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  for (int i = 0; i < nCity; i++)
-    if (wxs[i].valid && wxs[i].haveOffset) idx[nOk++] = i;
-  xSemaphoreGive(mtx);
-  for (int s = 1; s < nPan && nOk; s++) {
-    int c = idx[(dashOff + s - 1) % nOk];
-    paintPage(cvT, c == 0 ? Page{PG_WX, 0} : Page{PG_CITY, c}, now, el, tmv);
-    blitScaled(g, cvT, s * PW, 0, 1);
+  if (vw < 64) {  // pannelli uno sopra l'altro: non c'e' posto per le pagine larghe, ognuno mostra la pagina intera
+    paintPage(cvT, p, now, el, tmv);
+    for (int s = 0; s < pRows; s++) blitScaled(g, cvT, 0, s * PH, 1);
+    return;
   }
+  if (p.t == PG_POWER) { power64(g, (vw - 64) / 2); return; }
+  if (p.t == PG_TIME) { bigTime(g, now); return; }
+  if (p.t == PG_FC) {
+    Weather w;
+    if (getWx(0, w) && w.haveFc) forecastRow(g, w, now);
+    return;
+  }
+  // meteo (citta' principale e altre): stesso disegno dell'HUB75
+  Weather w;
+  if (getWx(p.i, w)) weather64(g, viewOf(w), (vw - 64) / 2, now);
 }
 void handlePClock() {
   pcMode = constrain(server.arg("mode").toInt(), 0, 2);
@@ -1456,6 +1822,7 @@ void handleStatus() {
   c["wsec"] = cfg.wxSecs;
   c["csec"] = cfg.citySecs;
   c["fsec"] = cfg.fcSecs;
+  c["fco"] = cfg.fcOn;
   c["cst"] = cfg.clkStyle;
   c["cfn"] = cfg.clkFont;
   c["ccu"] = cfg.clkCust;
@@ -1473,8 +1840,8 @@ void handleStatus() {
     snprintf(bgx, sizeof(bgx), "#%06X", (unsigned)(cfg.bg & 0xFFFFFF));
     c["bg"] = bgx;
     c["bgb"] = cfg.bgBr;
-    c["cols"] = layCols;
-    c["rows"] = layRows;
+    c["cols"] = pCols;
+    c["rows"] = pRows;
   }
   c["lang"] = cfg.lang;
   xSemaphoreGive(mtx);
@@ -1508,6 +1875,7 @@ void handleConfig() {
     String cv = server.arg(i == 0 ? "cc1" : i == 1 ? "cc2" : "cc3");
     if (cv.length() == 7 && cv[0] == '#') cfg.clkC[i] = (uint32_t)strtoul(cv.c_str() + 1, nullptr, 16) & 0xFFFFFF;
   }
+  if (server.hasArg("fco")) cfg.fcOn = server.arg("fco") == "1";
   if (server.hasArg("fsec")) cfg.fcSecs = constrain(server.arg("fsec").toInt(), 0, 120);
   cfg.nightOn = server.arg("non") == "1";
   cfg.nightStart = constrain(server.arg("nst").toInt(), 0, 1439);
@@ -2054,6 +2422,7 @@ void handleBleList() {
   d["panel"] = panelLabel();
   d["cols"] = layCols;
   d["rows"] = layRows;
+  d["join"] = layJoin;
   JsonArray sl = d["slots"].to<JsonArray>();
   for (int i = 0; i < nPan; i++) {
     JsonObject o = sl.add<JsonObject>();
@@ -2095,8 +2464,10 @@ void applyLayout() {
     if (n > 1 && !P[i].task) xTaskCreatePinnedToCore(panelTask, "pannello", 4096, &P[i], 2, &P[i].task, 0);
     P[i].lastWr = nullptr;
   }
-  vw = layCols * PW;
-  vh = layRows * PH;
+  pCols = layJoin ? layCols : 1;
+  pRows = layJoin ? layRows : 1;
+  vw = pCols * PW;
+  vh = pRows * PH;
   big.w = bigA.w = bigB.w = vw;
   big.h = bigA.h = bigB.h = vh;
   big.clear();
@@ -2310,6 +2681,10 @@ void setupWeb() {
     }
     layCols = c;
     layRows = r;
+    if (server.hasArg("join")) {
+      layJoin = server.arg("join").toInt() != 0;
+      prefs.putUChar("join", layJoin ? 1 : 0);
+    }
     prefs.putUChar("cols", c);
     prefs.putUChar("rows", r);
     layoutDirty = true;
@@ -2355,7 +2730,9 @@ void setupWeb() {
   server.on("/api/ha/power", HTTP_POST, []() {  // w=watt, kwh=energia di oggi
     if (server.hasArg("w")) pwW = server.arg("w").toFloat();
     if (server.hasArg("kwh")) pwKwh = server.arg("kwh").toFloat();
+    if (pwMs && millis() - pwMs > 20000) pwGapAt = millis();
     pwMs = millis() ? millis() : 1;
+    haIp = server.peerIP();
     server.send(200, "text/plain", "ok");
   });
   server.on("/api/ha/cmd", HTTP_POST, []() {  // on=0/1, br=5..255, style=n, msg=testo
@@ -2438,7 +2815,7 @@ static void healthCheck() {
   last = now;
   if (WiFi.status() != WL_CONNECTED) return;
   bool pg = pingGateway();
-  bool sw = selfWebOk();
+  bool sw = selfWebOk() || (server.lastHit && millis() - server.lastHit < 60000);  // se ha appena risposto a qualcuno e' vivo, solo occupato
   badPing = pg ? 0 : badPing + 1;
   badWeb = sw ? 0 : badWeb + 1;
   if (now - lastLog > 60000 || !pg || !sw) {
@@ -2447,20 +2824,125 @@ static void healthCheck() {
                   WiFi.RSSI(), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024),
                   (unsigned)(ESP.getMinFreeHeap() / 1024));
   }
-  if (badWeb >= 2) { Serial.println("Server web non risponde: riavvio"); delay(100); ESP.restart(); }
+  if (badWeb >= 3) { Serial.println("Server web non risponde: riavvio"); delay(100); ESP.restart(); }
   // Nessuna riconnessione se il router non risponde sulla porta 80: UniFi la scarta in silenzio e il Wi-Fi era buono (RSSI ok).
   // Alla caduta vera del collegamento pensa maintainWifi().
 }
 
+static void apCare();
 static void healthTask(void *) {
   for (;;) {
+    if (otaActive) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }  // il server web e' occupato dall'aggiornamento: non e' un guasto
     if (millis() - loopBeat > 30000) {
       Serial.println("Programma principale fermo da 30 s (Bluetooth?): riavvio");
       delay(100);
       ESP.restart();
     }
+    apCare();
     healthCheck();
     vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+// Con Wi-Fi e Bluetooth sulla stessa radio il Wi-Fi dorme tra un beacon e l'altro: con due pannelli collegati i beacon
+// si perdono e i dati in arrivo restano fermi nell'access point. Un pacchetto minimo in uscita sveglia il Wi-Fi e li fa consegnare;
+// mandarlo anche a Home Assistant tiene fresco il nostro indirizzo da lui (ARP).
+// ----- Scelta dell'access point -----
+// Con piu' access point sulla stessa rete puo' capitare che uno, pur con buon segnale, non consegni al BK i dati in arrivo.
+// Se Home Assistant mandava i consumi e smettono di arrivare, si prova un altro access point; quello buono viene ricordato.
+static bool apLocked = false;
+static uint32_t apSince = 0;
+static uint8_t apBad[6] = {0};
+static void apJoin(const uint8_t *bssid) {  // nullptr = torna alla scelta libera (il migliore per segnale)
+  wifi_config_t c;
+  if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return;
+  c.sta.bssid_set = bssid != nullptr;
+  if (bssid) memcpy(c.sta.bssid, bssid, 6);
+  c.sta.channel = 0;
+  c.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);  // solo per questa accensione: la rete salvata resta libera
+  esp_wifi_disconnect();
+  vTaskDelay(pdMS_TO_TICKS(200));
+  esp_wifi_set_config(WIFI_IF_STA, &c);
+  esp_wifi_connect();
+  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+  apLocked = bssid != nullptr;
+  apSince = millis();
+}
+static void apCare() {  // chiamata ogni secondo
+  static uint8_t cur[6] = {0}, good[6] = {0};
+  static bool loaded = false, known = false;
+  static uint32_t down = 0;
+  uint32_t now = millis();
+  if (!loaded) {
+    loaded = true;
+    Preferences hp; hp.begin("bkha", true); known = hp.getBool("push", false); hp.getBytes("goodap", good, 6); hp.end();
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    if (!down) down = now ? now : 1;
+    if (apLocked && now - down > 20000) { Serial.println("Rete: access point scelto non disponibile, scelta libera"); apJoin(nullptr); down = 0; }
+    return;
+  }
+  down = 0;
+  const uint8_t *b = WiFi.BSSID();
+  if (!b) return;
+  if (memcmp(cur, b, 6)) { memcpy(cur, b, 6); apSince = now; }
+  static const uint8_t none[6] = {0};
+  if (pwMs && now - apSince > 180000 && now - pwGapAt > 180000 && now - pwMs < 20000 && memcmp(good, cur, 6)) {
+    memcpy(good, cur, 6);
+    Preferences hp; hp.begin("bkha", false); hp.putBytes("goodap", good, 6); hp.end();
+    Serial.println("Rete: access point buono memorizzato " + WiFi.BSSIDstr());
+  }
+  if (pwMs && !known) { known = true; Preferences hp; hp.begin("bkha", false); hp.putBool("push", true); hp.end(); }
+  static int first = -1;  // mai visto Home Assistant: si provano gli altri access point solo una volta nella vita della scheda
+  if (!known) {
+    if (first < 0) { Preferences hp; hp.begin("bkha", true); first = hp.getBool("aptry", false) ? 9 : 0; hp.end(); }
+    if (first >= 4) return;
+  }  // nessun Home Assistant: niente da controllare
+  uint32_t lastOk = pwMs && (int32_t)(pwMs - apSince) > 0 ? (uint32_t)pwMs : apSince;
+  bool haveGood = memcmp(good, none, 6) && memcmp(good, cur, 6) && memcmp(good, apBad, 6);
+  if (now - lastOk < (haveGood ? 40000u : 75000u)) return;
+  static uint32_t lastSw = 0; static int tries = 0;
+  if (now - pwMs < 300000 && pwMs) tries = 0;
+  if (lastSw && now - lastSw < (tries < 4 ? 60000u : 900000u)) return;  // se nessuno va (Home Assistant spento) si calma
+  lastSw = now; tries++;
+  if (!known && ++first >= 4) { Preferences hp; hp.begin("bkha", false); hp.putBool("aptry", true); hp.end(); }
+  String net = WiFi.SSID();
+  int n = WiFi.scanNetworks(false, false, false, 200), best = -1;
+  for (int i = 0; i < n; i++) {
+    if (WiFi.SSID(i) != net || !memcmp(WiFi.BSSID(i), cur, 6) || WiFi.RSSI(i) < -84) continue;
+    if (haveGood && !memcmp(WiFi.BSSID(i), good, 6)) { best = i; break; }
+    if (n > 2 && !memcmp(WiFi.BSSID(i), apBad, 6)) continue;
+    if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+  }
+  if (best >= 0) {
+    uint8_t to[6]; memcpy(to, WiFi.BSSID(best), 6);
+    Serial.printf("Rete: da %s non arriva niente, passo a %s (%d dBm)\n", WiFi.BSSIDstr().c_str(), WiFi.BSSIDstr(best).c_str(), (int)WiFi.RSSI(best));
+    memcpy(apBad, cur, 6);
+    WiFi.scanDelete();
+    apJoin(to);
+  } else { WiFi.scanDelete(); Serial.println("Rete: nessun altro access point utile"); }
+}
+
+static void wakeTask(void *) {
+  WiFiUDP u;
+  uint32_t lastFind = 0, n = 0, lastLog = 0;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(150));
+    if (nPan < 2 || WiFi.status() != WL_CONNECTED) continue;
+    if (!haIp && (!lastFind || millis() - lastFind > 120000)) {
+      lastFind = millis();
+      IPAddress ip = MDNS.queryHost("homeassistant", 1500);
+      if ((uint32_t)ip) haIp = (uint32_t)ip;
+    }
+    IPAddress to = (n++ & 1) && haIp ? IPAddress((uint32_t)haIp) : WiFi.gatewayIP();
+    if (u.beginPacket(to, 9)) { u.write((uint8_t)0); u.endPacket(); }
+    if (millis() - lastLog > 10000) {
+      lastLog = millis();
+      Serial.printf("Rete: " FW_VER " AP %s canale %d RSSI %d HA %s consumi %d s fa\n", WiFi.BSSIDstr().c_str(), (int)WiFi.channel(), (int)WiFi.RSSI(),
+                    IPAddress((uint32_t)haIp).toString().c_str(), pwMs ? (int)((millis() - pwMs) / 1000) : -1);
+    }
   }
 }
 
@@ -2586,6 +3068,16 @@ void setup() {
   wm.addParameter(&langField);
   wm.setConnectTimeout(20);
   wm.setConfigPortalTimeout(300);  // dopo 5 minuti riprova la rete salvata
+  {  // prima prova l'access point che l'ultima volta funzionava bene
+    uint8_t g[6] = {0};
+    Preferences hp; hp.begin("bkha", true); size_t k = hp.getBytes("goodap", g, 6); hp.end();
+    if (k == 6 && WiFi.status() != WL_CONNECTED) {
+      apJoin(g);
+      for (int i = 0; i < 50 && WiFi.status() != WL_CONNECTED; i++) delay(200);
+      if (WiFi.status() != WL_CONNECTED) apJoin(nullptr);
+      for (int i = 0; i < 50 && WiFi.status() != WL_CONNECTED; i++) delay(200);
+    }
+  }
   if (WiFi.status() != WL_CONNECTED && !wm.autoConnect(AP_NAME)) ESP.restart();
   WiFi.setAutoReconnect(true);
   for (int i = 0; i < LANG_N; i++)
@@ -2605,8 +3097,10 @@ void setup() {
   }
 
   WiFi.setSleep(true);  // obbligatorio con Wi-Fi + Bluetooth
+  Serial.printf("Priorita' radio al Wi-Fi: %d\n", (int)esp_coex_preference_set(ESP_COEX_PREFER_WIFI));
   if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
   setupWeb();
+  xTaskCreatePinnedToCore(wakeTask, "sveglia", 3584, nullptr, 3, nullptr, 0);
   configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   setenv("TZ", DEFAULT_TZ, 1);  // configTime azzera il fuso: lo reimposto (Europa/Roma)
   tzset();
@@ -2626,7 +3120,7 @@ void setup() {
   BLEDevice::getScan()->setInterval(160);
   BLEDevice::getScan()->setWindow(48);
   loopBeat = millis();
-  xTaskCreatePinnedToCore(healthTask, "salute", 4096, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(healthTask, "salute", 5120, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(weatherTask, "weather", 5120, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(updTask, "aggiorna", 10240, nullptr, 1, nullptr, 0);
   lastClockMs = millis();
@@ -2640,15 +3134,15 @@ int buildPages(Page *pg) {
   xSemaphoreTake(mtx, portMAX_DELAY);
   int nc = nCity, nm = nMsg;
   for (int i = 0; i < nc; i++) ok[i] = wxs[i].valid && wxs[i].haveOffset;
-  bool fc = nc > 0 && wxs[0].valid && wxs[0].haveFc && cfg.fcSecs > 0;
+  bool fc = nc > 0 && wxs[0].valid && wxs[0].haveFc && cfg.fcSecs > 0 && cfg.fcOn;
   xSemaphoreGive(mtx);
   pg[n++] = Page{PG_TIME, 0};
-  bool strip = nPan > 1 && layCols != layRows;  // in fila: l'ora e il meteo stanno nella stessa pagina
-  if (!strip && nc > 0 && ok[0]) pg[n++] = Page{PG_WX, 0};
-  if (!strip && nc > 0 && ok[0] && fc) pg[n++] = Page{PG_FC, 0};
-  for (int i = 1; i < nc && !strip; i++)
+  bool strip = nPan > 1 && pCols != pRows;  // in fila: l'ora e il meteo stanno nella stessa pagina
+  if (nc > 0 && ok[0]) pg[n++] = Page{PG_WX, 0};
+  if (nc > 0 && ok[0] && fc) pg[n++] = Page{PG_FC, 0};
+  for (int i = 1; i < nc; i++)
     if (ok[i]) pg[n++] = Page{PG_CITY, i};
-  if (pwFresh() && !strip) pg[n++] = Page{PG_POWER, 0};
+  if (pwFresh()) pg[n++] = Page{PG_POWER, 0};
   for (int i = 0; i < nm; i++) pg[n++] = Page{PG_MSG, i};
   return n;
 }
@@ -2845,7 +3339,7 @@ void loop() {
   if (!tr.on && np > 1 && pageDone(cur, now)) {
     Page nx = pg[(findPage(pg, np, cur) + 1) % np];
     if (nx.t == PG_TIME) snapDigits(tmv);
-    if (nx.t == PG_TIME && nPan > 1 && layCols != layRows) dashOff += nPan - 1;
+    if (nx.t == PG_TIME && nPan > 1 && pCols != pRows) dashOff += nPan - 1;
     tr.on = true;
     tr.from = cur;
     tr.to = nx;

@@ -10,6 +10,8 @@
 #include <vector>
 #include <Update.h>
 
+static volatile bool otaActive = false;  // aggiornamento in arrivo: chi disegna sui pannelli si ferma e lascia la radio al Wi-Fi
+
 class FastServer {
  public:
   typedef std::function<void()> Handler;
@@ -21,6 +23,14 @@ class FastServer {
   void onNotFound(Handler h) { notFound = h; }
 
   bool running() const { return h != nullptr; }
+  volatile uint32_t lastHit = 0;  // ultima richiesta servita
+  uint32_t peerIP() const {  // indirizzo IPv4 di chi ha fatto la richiesta in corso (0 = sconosciuto)
+    if (!req) return 0;
+    struct sockaddr_in6 sa; socklen_t l = sizeof(sa);
+    if (getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&sa, &l) != 0) return 0;
+    if (sa.sin6_family == AF_INET) return ((struct sockaddr_in *)&sa)->sin_addr.s_addr;
+    return sa.sin6_addr.un.u32_addr[3];
+  }
   void begin() {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 80;
@@ -180,6 +190,7 @@ class FastServer {
   static esp_err_t dispatch(httpd_req_t *r) {
     FastServer *s = (FastServer *)r->user_ctx;
     s->req = r;
+    s->lastHit = millis();
     s->params = "";
     s->body = "";
     // percorso senza query
@@ -192,7 +203,9 @@ class FastServer {
     s->curPath = path;
     // aggiornamento del firmware via Wi-Fi: il file .bin arriva a pezzi direttamente in flash
     if (r->method == HTTP_POST && path == "/api/ota") {
+      otaActive = true;
       s->doOta();
+      otaActive = false;
       s->req = nullptr;
       return ESP_OK;
     }

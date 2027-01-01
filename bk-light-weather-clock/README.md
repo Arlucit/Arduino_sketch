@@ -29,7 +29,7 @@ Prima chiudi l'app B.K. Light sul telefono: il pannello accetta un solo collegam
 - **Messaggi scorrevoli** con testo, colore e dimensione; **emoji e immagini** (anche GIF animate) con tempo per fotogramma, scorrimento o fisso e secondi regolabili. I messaggi si possono **modificare** e hanno sempre l'**anteprima** nella pagina web.
 - **Sfondo** a colore con **luminosità indipendente**, luminosità del pannello con fascia notturna a orari.
 - **Vista live** `http://bkclock.local/live`: il pannello animato per un monitor, Android o web (tocca per lo schermo intero).
-- **Più pannelli concatenati** (fino a 4: 1, 2, 3, 4 in fila oppure 2×2), scelti e assegnati dalla pagina web, con contenuto come un'unica immagine grande. *Funzione sperimentale: la parte di codice è completa, ma non è stata provata con più pannelli reali.*
+- **Più pannelli concatenati** (fino a 4: 1, 2, 3, 4 in fila oppure 2×2), scelti e assegnati dalla pagina web, che possono essere **clonati** (ogni pannello mostra la stessa schermata, scelta predefinita) o **uniti** in un unico schermo grande, con ora, meteo, previsioni e consumi disegnati per due pannelli affiancati (novità 1.7.26). I pannelli si aggiornano insieme. *Provato con due pannelli reali; con tre o quattro non ancora.*
 - **Home Assistant, consumi e Alexa** (novità 1.7): consumi in diretta sul pannello con limiti del contatore, luce e stile controllabili da Home Assistant, e **Alexa** che vede la scheda come lampada Philips Hue (vedi [Home Assistant, consumi e Alexa](#home-assistant-consumi-e-alexa)).
 - **LED RGB della scheda** con colori di stato e luminosità regolabile da pagina web, Home Assistant e Alexa.
 - Cambio rete WiFi dalla pagina web, riavvio senza perdere il WiFi, hotspot di emergenza, 5 lingue (italiano, English, español, français, Deutsch), tasto BOOT per reimpostare il WiFi.
@@ -104,7 +104,7 @@ Altri caratteri e colori (a sinistra l'orologio digitale grande, a destra quello
 
 ### Previsioni dei 4 giorni
 
-La pagina compare da sola dopo il meteo della città principale e mostra i 4 giorni **successivi a oggi** (sabato e domenica in arancione). Nelle *Impostazioni* il campo **Sec. previsioni 4 giorni** dice quanto resta: metti **0** per non mostrarla. Le temperature seguono l'unità scelta (°C o °F) e i giorni la lingua. Con più pannelli la pagina c'è solo nella disposizione 2×2.
+La pagina compare da sola dopo il meteo della città principale e mostra i 4 giorni **successivi a oggi** (sabato e domenica in arancione). Nelle *Impostazioni* il campo **Sec. previsioni 4 giorni** dice quanto resta: metti **0** per non mostrarla, oppure scegli **Previsioni: Disattivate**. Le temperature seguono l'unità scelta (°C o °F) e i giorni la lingua. Con i pannelli clonati la pagina compare su ognuno; con due pannelli uniti in fila i 4 giorni sono affiancati in colonne.
 
 ### Orologio del pannello
 
@@ -134,6 +134,7 @@ Le versioni vecchie sono nella cartella [`web/firmware/archivio`](web/firmware/a
 
 | Versione | File | Novità |
 |---|---|---|
+| 1.7.22 | [BKLightClock-1.7.22.bin](web/firmware/archivio/BKLightClock-1.7.22.bin) | Nuovo indirizzo GitHub bancolab70 e controllo aggiornamenti con tempo massimo (in 1.7.26: pannelli clonati o uniti e sincronizzati, pagine per due pannelli, previsioni disattivabili) |
 | 1.7.21 | [BKLightClock-1.7.21.bin](web/firmware/archivio/BKLightClock-1.7.21.bin) | Elenco delle versioni GitHub nella pagina web e aggiornamento anche con poca memoria (in 1.7.22: nuovo indirizzo GitHub bancolab70 e controllo aggiornamenti con tempo massimo) |
 | 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | Sfondo visibile nel semicerchio dei consumi (in 1.7.21: elenco delle versioni GitHub nella pagina web e aggiornamento anche con poca memoria) |
 | 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Allarme oltre il limite e tempi regolabili (in 1.7.18: lo sfondo colorato resta visibile nella parte vuota del semicerchio) |

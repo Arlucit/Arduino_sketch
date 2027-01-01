@@ -29,7 +29,7 @@ First close the B.K. Light app on your phone: the panel accepts only one Bluetoo
 - **Scrolling messages** with text, color and size; **emoji and images** (also animated GIFs) with frame time, scroll or fixed, and adjustable seconds. Messages can be **edited** and always have a **preview** in the web page.
 - **Background** color with **independent brightness**, panel brightness with a night time window.
 - **Live view** `http://bkclock.local/live`: the animated panel for a monitor, Android or the web (tap for full screen).
-- **Several chained panels** (up to 4: 1, 2, 3, 4 in a row or 2×2), chosen and assigned from the web page, with content as one big image. *Experimental: the code is complete but it has not been tested with several real panels.*
+- **Several chained panels** (up to 4: 1, 2, 3, 4 in a row or 2×2), chosen and assigned from the web page, either **cloned** (every panel shows the same screen, the default) or **joined** into one big screen, with time, weather, forecast and power pages drawn for two panels side by side (new in 1.7.26). The panels update together. *Tested with two real panels; not yet with three or four.*
 - **Home Assistant, power use and Alexa** (new in 1.7): live power use on the panel with meter limits, light and style controlled from Home Assistant, and **Alexa** that sees the board as a Philips Hue lamp (see [Home Assistant, power use and Alexa](#home-assistant-power-use-and-alexa)).
 - **RGB LED on the board** with status colors and brightness adjustable from the web page, Home Assistant and Alexa.
 - Change Wi-Fi network from the web page, restart without losing the Wi-Fi, emergency hotspot, 5 languages (Italiano, English, español, français, Deutsch), BOOT button to reset the Wi-Fi.
@@ -104,7 +104,7 @@ More fonts and colors (left: big digital clock, right: full-screen clock):
 
 ### 4-day forecast
 
-The page appears by itself after the weather of the main city and shows the 4 days **after today** (Saturday and Sunday in orange). In *Settings* the **4-day forecast sec.** field sets how long it stays: put **0** to hide it. Temperatures follow the chosen unit (°C or °F) and the days follow the language. With several panels the page exists only in the 2×2 layout.
+The page appears by itself after the weather of the main city and shows the 4 days **after today** (Saturday and Sunday in orange). In *Settings* the **4-day forecast sec.** field sets how long it stays: put **0** to hide it, or set **Previsioni** (forecast) to **Disattivate** (off). Temperatures follow the chosen unit (°C or °F) and the days follow the language. With cloned panels the page appears on each one; with two panels joined in a row the 4 days are shown side by side in columns.
 
 ### Panel clock
 
@@ -134,6 +134,7 @@ Old versions are in the [`web/firmware/archivio`](web/firmware/archivio/) folder
 
 | Version | File | What's new |
 |---|---|---|
+| 1.7.22 | [BKLightClock-1.7.22.bin](web/firmware/archivio/BKLightClock-1.7.22.bin) | New bancolab70 GitHub address and an update check with a time limit (1.7.26 adds cloned or joined panels kept in sync, pages for two panels and a forecast on/off switch) |
 | 1.7.21 | [BKLightClock-1.7.21.bin](web/firmware/archivio/BKLightClock-1.7.21.bin) | GitHub version list in the web page and updates even with low memory (in 1.7.22: new bancolab70 GitHub address and an update check with a time limit) |
 | 1.7.18 | [BKLightClock-1.7.18.bin](web/firmware/archivio/BKLightClock-1.7.18.bin) | Background visible in the power half-circle (1.7.21 adds the GitHub version list in the web page and updates even with little free memory) |
 | 1.7.17 | [BKLightClock-1.7.17.bin](web/firmware/archivio/BKLightClock-1.7.17.bin) | Over-limit alarm and adjustable times (1.7.18 keeps the background color visible in the empty part of the half-circle) |
